@@ -104,8 +104,8 @@ enum CallDetector {
         table.filter { bundle.hasPrefix($0.key) }.max { $0.key.count < $1.key.count }.map { ($0.key, $0.value) }
     }
 
-    /// The ask app (WhatsApp…) that is in a call right now: it holds the mic AND plays audio.
-    /// The mic alone is a voice note being recorded, not a call.
+    /// The ask app (WhatsApp, FaceTime…) that is in a call right now: it holds the mic, and for
+    /// WhatsApp also plays audio (the mic alone is a voice note being recorded, not a call).
     static func askAppInCall(_ procs: [AudioProcess], config: Config) -> (key: String, name: String)? {
         var mic = Set<String>(), sound = Set<String>(), names: [String: String] = [:]
         for p in procs {
@@ -114,7 +114,10 @@ enum CallDetector {
             if p.input { mic.insert(key) }
             if p.output { sound.insert(key) }
         }
-        return mic.intersection(sound).sorted().first.map { ($0, names[$0] ?? $0) }
+        // Sound too only for an app that records voice notes (WhatsApp); FaceTime's mic is a call.
+        let voiceNotes = Set(names.keys.filter { k in Config.voiceNoteApps.contains { k.hasPrefix($0) || $0.hasPrefix(k) } })
+        let inCall = mic.filter { !voiceNotes.contains($0) || sound.contains($0) }
+        return inCall.sorted().first.map { ($0, names[$0] ?? $0) }
     }
 
     /// True when the browser has a tab from browserAskURLs open (WhatsApp Web): the browser's
@@ -204,14 +207,18 @@ enum CallDetector {
         for p in procs where p.input {
             if match(p.bundleID, in: config.askApps) != nil { continue }   // mic only: a voice note
             if config.ignoredApps.keys.contains(where: { p.bundleID.hasPrefix($0) }) { continue }
+            // An app that also holds the mic for a voice note (WhatsApp): switched to Record, it is a
+            // call only while it plays sound too, as askAppInCall has it.
+            if let k = Config.voiceNoteApps.first(where: { p.bundleID.hasPrefix($0) }),
+               !procs.contains(where: { $0.output && $0.bundleID.hasPrefix(k) }) { continue }
             if let (key, name) = match(p.bundleID, in: config.callApps), !out.contains(where: { $0.key == key }) {
                 let owner = appPID(forBundlePrefix: key, holder: p.pid)
                 let t = titles.first { $0.pid == owner }?.title ?? ""
                 out.append(DetectedCall(key: key, service: name, title: t, ownerPID: owner, isBrowser: false))
             }
         }
-        // 3. Browsers holding the mic with a meeting-looking window or tab.
-        for p in procs where p.input {
+        // 3. Browsers holding the mic with a meeting-looking window or tab (unless switched off).
+        for p in procs where p.input && config.browserMode != "off" {
             guard let (key, _) = match(p.bundleID, in: config.browsers), !out.contains(where: { $0.key == key }) else { continue }
             let owner = appPID(forBundlePrefix: key == "com.apple.WebKit" ? "com.apple.Safari" : key, holder: p.pid)
             // No browser app behind it (e.g. a WebKit view in some other app): not a browser call,
@@ -248,7 +255,7 @@ enum CallDetector {
                 }
             }
             guard let found else { continue }
-            let ask = askTabOpen(titles: ownerTitles, tabs: tabs, config: config)
+            let ask = config.browserMode == "ask" || askTabOpen(titles: ownerTitles, tabs: tabs, config: config)
             out.append(DetectedCall(key: key, service: found.service, title: found.title, ownerPID: owner, isBrowser: true,
                                     ask: ask, staleTab: stale, tabGuessed: guessed))
         }

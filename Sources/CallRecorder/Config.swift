@@ -81,6 +81,7 @@ struct Config: Codable {
     var askApps: [String: String] = [
         "net.whatsapp.WhatsApp": "WhatsApp",
         "desktop.WhatsApp": "WhatsApp",
+        "com.apple.FaceTime": "FaceTime",
     ]
     /// Native call apps whose call has a window of its own: case-insensitive pieces of that window's
     /// title, by bundle-id prefix. Then only the call window is filmed, not the app's other windows
@@ -91,10 +92,43 @@ struct Config: Codable {
         "desktop.WhatsApp": ["voice call", "video call", "audio call", "שיחה קולית", "שיחת וידאו", "שיחת קול"],
         "us.zoom": ["Zoom Meeting", "Zoom Webinar"],
     ]
-    /// Personal call apps, never recorded. Move them into callApps (or askApps) to record them.
-    var ignoredApps: [String: String] = [
-        "com.apple.FaceTime": "FaceTime",
-    ]
+    /// Call apps never recorded (none by default; FaceTime asks, like WhatsApp). Move them into
+    /// callApps (or askApps) to record them.
+    var ignoredApps: [String: String] = [:]
+    /// What gets recorded, per app, as switched in Settings → Recording: an app's name as those lists
+    /// show it (a callApps, askApps or ignoredApps value), or "Browser meetings", to "record", "ask"
+    /// or "off". It moves the app between callApps (record), askApps (ask) and ignoredApps (off):
+    /// see withAppModes, applied whenever the settings are read. An app it doesn't name stays where
+    /// its list has it, so WhatsApp and FaceTime ask until switched.
+    var appModes: [String: String] = [:]
+    static let browserMeetingsName = "Browser meetings"
+    /// Apps that also hold the mic for a voice note (bundle-id prefixes): a call only while they
+    /// play sound too (CallDetector).
+    static let voiceNoteApps = ["net.whatsapp.WhatsApp", "desktop.WhatsApp"]
+    static let appModeValues: Set<String> = ["record", "ask", "off"]
+
+    /// The lists with appModes applied. An unknown mode is ignored.
+    func withAppModes() -> Config {
+        var c = self
+        let all = callApps.map { ($0.key, $0.value) } + askApps.map { ($0.key, $0.value) } + ignoredApps.map { ($0.key, $0.value) }
+        for (id, name) in all {
+            guard let m = appModes[name], Self.appModeValues.contains(m) else { continue }
+            c.callApps[id] = nil; c.askApps[id] = nil; c.ignoredApps[id] = nil
+            switch m {
+            case "record": c.callApps[id] = name
+            case "ask": c.askApps[id] = name
+            default: c.ignoredApps[id] = name
+            }
+        }
+        return c
+    }
+
+    /// Browser meetings: "record" (default), "ask" (asked like WhatsApp) or "off" (never recorded).
+    var browserMode: String {
+        let m = appModes[Self.browserMeetingsName] ?? "record"
+        return Self.appModeValues.contains(m) ? m : "record"
+    }
+
     /// Browsers: a call only when the browser holds the mic AND one of its
     /// window titles matches a meeting pattern below.
     var browsers: [String: String] = [
@@ -406,7 +440,7 @@ struct Config: Codable {
             } else { bad.append(k) }
         }
         let c = (try? JSONSerialization.data(withJSONObject: base)).flatMap { try? JSONDecoder().decode(Config.self, from: $0) } ?? Config()
-        return (c, bad)
+        return (c.withAppModes(), bad)
     }
 
     /// Built-in call apps added after earlier versions wrote the whole list into config.json. Only
