@@ -1,0 +1,541 @@
+import AppKit
+import SwiftUI
+import AVFoundation
+import Contacts
+import CoreGraphics
+import Darwin
+import UserNotifications
+
+/// After a call is processed: the "filed" notice, and the question "team or private?" for call
+/// types set to ask.
+extension AppController {
+    func finished(_ dir: URL, _ ok: Bool) {
+        defer { checkSignInWarning() }
+        // One notification per call for what became of it: each takes the place of the one before
+        // ("Call saved", an earlier try that failed).
+        let fid = Self.noteID("filing", dir)
+        // A review page made before filing ended has no Notion link: make it again, so reloading it shows one.
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent("review.html").path) { openReview(dir, show: false) }
+        let resultURL = dir.appendingPathComponent("result.json")
+        // result.json counts only once process.sh accepted it (.filed). A run that ended "not a
+        // failure" without filing (another run holds the folder, waiting for other Macs, nothing
+        // set up) can leave one behind from an attempt that was refused.
+        let accepted = FileManager.default.fileExists(atPath: dir.appendingPathComponent(".filed").path)
+        if ok, accepted, let d = try? Data(contentsOf: resultURL),
+           let r = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            let title = (r["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? Self.callName(dir)
+            let line = r["one_line"] as? String ?? ""
+            if r["duplicate"] as? Bool == true {
+                let by = r["filed_by"] as? String ?? "the other Mac"
+                notify("Already filed by \(by): \(title)", line, url: r["notion_url"] as? String, about: dir, id: fid)
+            } else if r["filed"] as? Bool == true {
+                let dest = r["destination"] as? String ?? ""
+                // Title: the call. Under it, what it is and where it went, as the Ready card's chips say it.
+                let chips = Self.readyChips(place: dest, type: r["call_type"] as? String ?? "", teamSetUp: false, privateSetUp: false)
+                let what = [chips.type, chips.place?.text ?? "Filed"].compactMap { $0 }.joined(separator: " · ")
+                // Filed to the team: the notice itself offers Make private (where there is a private database).
+                let unshare = dest == "shared" && privateSetUp
+                // One signal per call: the Ready card says where it went and offers Make private. With the
+                // card on, the notification goes quietly into Notification Center (no banner), for later.
+                // The card closed by itself and was never touched (the owner walked away): the same
+                // notice again, as a normal one that shows.
+                let body = line + deliveryNote(dir), url = r["notion_url"] as? String
+                let post = { [weak self] (quiet: Bool) -> Void in
+                    self?.notify(title, body, subtitle: what, url: url, category: unshare ? "filed-team" : nil,
+                                 dir: unshare ? dir : nil, about: dir, id: fid, quiet: quiet)
+                }
+                post(config.readyPopupSeconds > 0)
+                showReady(dir, title: title, line: line, notion: url.flatMap(Self.notionURL),
+                          place: dest, type: r["call_type"] as? String ?? "", unseen: unlessReplaced(fid) { post(false) })
+            } else if r["local"] as? Bool == true {
+                let sent = Self.delivered(dir).filter { $0.ok }.map { $0.name }
+                let chips = Self.readyChips(place: "local", type: r["call_type"] as? String ?? "", teamSetUp: false, privateSetUp: false, sentTo: sent)
+                let what = [chips.type, chips.place?.text].compactMap { $0 }.joined(separator: " · ")
+                let body = line + (sent.isEmpty ? " Summary and feedback are in the call's folder." : "") + deliveryNote(dir)
+                let post = { [weak self] (quiet: Bool) -> Void in self?.notify(title, body, subtitle: what, about: dir, id: fid, quiet: quiet) }
+                post(config.readyPopupSeconds > 0)
+                showReady(dir, title: title, line: line, notion: nil, place: "local", type: r["call_type"] as? String ?? "",
+                          sentTo: sent, unseen: unlessReplaced(fid) { post(false) })
+            } else {
+                notify("Not filed to Notion", line, about: dir, id: fid)
+            }
+        } else if ok, FileManager.default.fileExists(atPath: dir.appendingPathComponent(".needs-setup").path) {
+            // Done but not filed: there is nowhere to put it yet (the "Call saved" notice may have
+            // thought there was). It waits, and is filed by itself once a place is chosen. Said once
+            // per call: it is looked at again every 30 minutes.
+            let told = dir.appendingPathComponent(".needs-setup-told")
+            guard !FileManager.default.fileExists(atPath: told.path) else { refreshIcon(); return }
+            FileManager.default.createFile(atPath: told.path, contents: nil)
+            notify("A call is waiting: \(Self.callName(dir))", "Nowhere to file calls yet. Choose a place in Settings, and it is filed by itself.",
+                   action: "where", id: fid)
+        } else if !ok, FileManager.default.fileExists(atPath: dir.appendingPathComponent(".auth-error").path) {
+            notify("\(AI.cli) is signed out", "A Terminal window is open to sign in. Once you have, the waiting calls are filed by themselves.", action: "login", id: "login")
+            if case .idle = state { openClaudeLogin(force: false) }
+        } else if !ok {
+            notify("Couldn't finish processing a call", "\(dir.lastPathComponent): see pipeline.log in the call folder. It retries by itself; Recent calls → Try filing again also works.", id: fid)
+        }
+        refreshIcon()
+    }
+
+    /// "Your call is ready": a card with Review (the call with its transcript and coaching) and Open in
+    /// Notion, closing itself after readyPopupSeconds (paused while the pointer is on it). Title and
+    /// line come from the model, so they are only shown. When Claude drafted a follow-up email, the
+    /// card says so and offers "Open follow-up"; the draft opens only when that is clicked (or from
+    /// Home or the review page), never by itself.
+    /// `unseen`: run if the card closes by its countdown and the owner never touched it.
+    func showReady(_ dir: URL, title: String, line: String, notion: URL?, place: String = "", type: String = "",
+                   sentTo: [String] = [], unseen: (() -> Void)? = nil) {
+        var secs = config.readyPopupSeconds
+        guard secs > 0 else { return }
+        var c = CardContent(kind: .ready)
+        c.title = String(title.prefix(200))
+        c.subtitle = CallItem.item(dir).subtitle
+        c.body = line.isEmpty ? "Notes, transcript and coaching are ready." : String(line.prefix(400))
+        c.bodyLines = 4
+        c.actions = [CardAction(title: "Review") { [weak self] in self?.openReview(dir) }]
+        if let notion { c.actions.append(CardAction(title: "Notion") { _ = NSWorkspace.shared.open(notion) }) }
+        else if let note = Self.noteLink(dir) { c.actions.append(CardAction(title: "Note") { _ = NSWorkspace.shared.open(note) }) }
+
+        // What the call is and where it went, each a chip, each a menu to change it (refile.py).
+        let chips = Self.readyChips(place: place, type: type, teamSetUp: !config.notionCallsURL.isEmpty || !config.notionCallsDatabase.isEmpty,
+                                    privateSetUp: privateSetUp, sentTo: sentTo)
+        let changeType = CardAction(title: "Change type…") { [weak self] in self?.pickType(dir) }
+        let move: CardAction? = switch chips.move {
+        case .makePrivate?: CardAction(title: "Make private") { [weak self] in self?.makePrivate(dir) }
+        // Sharing is the direction that can't be taken back: the confirm card first.
+        case .share?: CardAction(title: "Share with team…") { [weak self] in self?.confirmRefile(dir, type, "shared") }
+        case nil: nil
+        }
+        if let t = chips.type {
+            c.chips.append(CardContent.Chip(symbol: "tag.fill", text: t, tint: .blue, menu: chips.canChangeType ? [changeType] : [],
+                                            help: "This call was filed as \(t)" + (chips.canChangeType ? ". Click to change its type." : ".")))
+        }
+        if let p = chips.place {
+            c.chips.append(CardContent.Chip(symbol: p.symbol, text: p.text, tint: p.tint, menu: move.map { [$0] } ?? [], help: p.help))
+            secs = max(secs, 60)   // time to read where it went and change it
+        }
+        c.more = [move, chips.canChangeType ? changeType : nil].compactMap { $0 }
+
+        if hasFollowUp(dir) {
+            c.actions.append(CardAction(title: "Follow-up") { [weak self] in self?.openFollowUp(dir) })
+            let subject = Self.followUpSubject(dir)
+            c.notes.append(.init(symbol: "envelope.fill",
+                                 text: "Follow-up email drafted" + (subject.isEmpty ? "" : ": “\(subject)”") + ". Nothing is sent: Follow-up opens it in your email app to check and send.",
+                                 tint: .blue))
+            secs = max(secs, 180)   // time to read it and decide
+        }
+        let failed = deliveryNote(dir).trimmingCharacters(in: .whitespaces)
+        if !failed.isEmpty { c.notes.append(.init(symbol: "exclamationmark.triangle.fill", text: failed, tint: .yellow)) }
+        PopupPanel.show(c, countdown: secs, onUnseen: unseen)
+    }
+
+    /// What the Ready card's chips say: the call's type (nil for none and for "empty"), where it went,
+    /// and which one-click change fits (Make private / Share with team). Pure, for the tests.
+    enum ReadyMove: Equatable { case makePrivate, share }
+    struct ReadyPlace: Equatable { var symbol: String; var text: String; var tint: Color; var help: String }
+    /// `sentTo`: for a call kept off Notion ("local"), the destinations it was sent to (Obsidian, a folder).
+    nonisolated static func readyChips(place: String, type: String, teamSetUp: Bool, privateSetUp: Bool, sentTo: [String] = [])
+        -> (type: String?, place: ReadyPlace?, move: ReadyMove?, canChangeType: Bool) {
+        let plain = type.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        // Personal and empty calls aren't moved between team and private from here (as before).
+        let movable = !plain.isEmpty && type != "personal" && type != "empty"
+        let label: String? = plain.isEmpty || type == "empty" ? nil : plain.prefix(1).uppercased() + plain.dropFirst()
+        let p: ReadyPlace?
+        switch place {
+        case "shared": p = ReadyPlace(symbol: "person.2.fill", text: "Shared with your team", tint: .green,
+                                      help: "Filed to your team's database: your team can see it.")
+        case "private": p = ReadyPlace(symbol: "lock.fill", text: "Private, only you", tint: .orange,
+                                       help: "Filed to your private database: only you can see it.")
+        case "local" where !sentTo.isEmpty:
+            let names = sentTo.joined(separator: ", ")
+            p = ReadyPlace(symbol: "tray.full.fill", text: "Filed to \(String(names.prefix(40)))", tint: .blue,
+                           help: "Sent to \(names), not to a team database.")
+        case "local": p = ReadyPlace(symbol: "laptopcomputer", text: "Only on this Mac", tint: .gray,
+                                     help: "Kept on this Mac: not filed anywhere your team can see.")
+        case "": p = nil
+        default: p = ReadyPlace(symbol: "tray.full.fill", text: "Filed to \(String(place.prefix(40)))", tint: .blue, help: "Filed to \(place).")
+        }
+        var move: ReadyMove?
+        if movable, place == "shared", privateSetUp { move = .makePrivate }
+        else if movable, teamSetUp, place == "private" || place == "local" { move = .share }
+        return (label, p, move, movable)
+    }
+
+    /// `run`, unless the notice `id` was replaced or taken back in the meantime (a change of type,
+    /// Make private): for posting a call's notice again later without undoing a newer one.
+    func unlessReplaced(_ id: String, _ run: @escaping () -> Void) -> () -> Void {
+        let serial = noteSerials[id]
+        return { [weak self] in
+            guard let self, self.noteSerials[id] == serial else { return }
+            run()
+        }
+    }
+
+    /// Calls can be kept private in a private database (without one, "private" is the Notion trash,
+    /// which only Change type… does, after asking).
+    var privateSetUp: Bool { !config.privateNotionURL.isEmpty || !config.privateNotionDatabase.isEmpty }
+
+    /// "Make private" (the card, the notice): this call's page to the private database, type kept.
+    func makePrivate(_ dir: URL) {
+        guard privateSetUp else { confirmRefile(dir, nil, "private"); return }
+        let type = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("result.json")))) as? [String: Any])?["call_type"] as? String ?? ""
+        guard !type.isEmpty else { DispatchQueue.main.async { self.welcome.show(page: .home) }; return }
+        guard !refilesRunning.contains(dir.path) else { return }
+        guard !processor.holds(dir) else {
+            notify("Couldn't make it private yet", "It is being filed right now: try again when it is done.", id: Self.noteID("filing", dir))
+            return
+        }
+        notify("Making it private…", "Moving its Notion page to your private database.", id: Self.noteID("filing", dir))
+        refile(dir, type, "private") { _, _ in }
+    }
+
+    /// Change type…: Home, with the card open on this call and its type choices.
+    func pickType(_ dir: URL) {
+        DispatchQueue.main.async {
+            self.welcome.show(page: .home)
+            self.welcome.model.pickType(CallItem.item(dir))
+        }
+    }
+
+    /// Where the call's guessed type goes, in a word for the card's button ("team", "private",
+    /// "this Mac", a database's name), as the pipeline works it out from the settings as they are
+    /// now (refile.py where prints it: the settings may have changed since the call asked); nil
+    /// when it doesn't say (the type asks, or it couldn't be run). Waits for the script (a few
+    /// seconds at most): never on the main thread.
+    nonisolated static func placeWord(_ dir: URL) -> String? {
+        // It only reads the settings: one that hangs is stopped, and the card shows without the word.
+        guard let r = Pipeline.run(script: "refile.py", args: ["where", dir.path], timeout: 10), r.ok else { return nil }
+        let w = (r.text.split(separator: "\n").last.map(String.init) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return w.isEmpty ? nil : String(w.prefix(40))
+    }
+
+    /// Home with the confirm card for this change (what it does, before anything changes).
+    func confirmRefile(_ dir: URL, _ type: String?, _ choice: String?) {
+        DispatchQueue.main.async {
+            self.welcome.show(page: .home)
+            let call = CallItem.item(dir)
+            let t = type ?? call.callType
+            guard !t.isEmpty else { return }
+            self.welcome.model.askRefile(call, t, choice: choice)
+        }
+    }
+
+    /// The draft's subject (model text from followup.json: shown only, kept short and on one line).
+    nonisolated static func followUpSubject(_ dir: URL) -> String {
+        guard let d = try? Data(contentsOf: dir.appendingPathComponent("followup.json")),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let s = j["subject"] as? String else { return "" }
+        let one = s.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return one.count > 80 ? String(one.prefix(80)) + "…" : one
+    }
+
+    // MARK: the follow-up email draft
+
+    /// The call has a follow-up draft (followup.json) and drafts aren't turned off. The settings
+    /// file as it is now (Config.peek): the Settings page writes it directly.
+    func hasFollowUp(_ dir: URL) -> Bool {
+        Config.peek().followUpOpenIn != "off" && FileManager.default.fileExists(atPath: dir.appendingPathComponent("followup.json").path)
+    }
+
+    /// Open the draft where the settings say (pipeline/followup.py, which checks every address and
+    /// builds the link itself; the model's text is never opened as a link). Nothing is sent.
+    func openFollowUp(_ dir: URL) {
+        guard !followUpsOpening.contains(dir.path) else { return }   // a second click while it opens
+        followUpsOpening.insert(dir.path)
+        // Making a Gmail draft takes a few seconds: say so if it isn't open by then.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            if self.followUpsOpening.contains(dir.path) { self.notify("Follow-up draft", "Making your draft. It opens in a moment.") }
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let r = Pipeline.run(script: "followup.py", args: ["open", dir.path], timeout: 120, mergeErrors: true) else {
+                DispatchQueue.main.async {
+                    self.followUpsOpening.remove(dir.path)
+                    self.notify("Couldn't open the follow-up draft", "Reinstall with scripts/install.sh.")
+                }
+                return
+            }
+            let ok = r.ok
+            let last = r.lastLine()
+            DispatchQueue.main.async {
+                self.followUpsOpening.remove(dir.path)
+                Log.call(dir, "follow-up: \(ok ? last : "failed: " + last)")
+                if !ok { self.notify("Couldn't open the follow-up draft", last) }
+                else if last.contains("clipboard") { self.notify("Follow-up draft", last.prefix(1).uppercased() + last.dropFirst() + ".") }
+            }
+        }
+    }
+
+    // MARK: other destinations (pipeline/deliver.py: a notes folder, Apple Notes, a webhook)
+
+    /// What deliver.py recorded in .delivered.json: per destination, whether it went through, and
+    /// where. The recorder writes that file, never the model (the sessions can't write dot files).
+    /// `final`: the destination refused the call for good (a 4xx answer); it isn't tried again.
+    nonisolated static func delivered(_ dir: URL) -> [(name: String, ok: Bool, type: String, link: String, where_: String, final: Bool)] {
+        guard let d = try? Data(contentsOf: dir.appendingPathComponent(".delivered.json")),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [] }
+        return j.keys.sorted().compactMap { k in
+            guard let v = j[k] as? [String: Any] else { return nil }
+            return (String(k.prefix(40)), v["ok"] as? Bool == true, v["type"] as? String ?? "",
+                    v["link"] as? String ?? "", v["where"] as? String ?? "", v["final"] as? Bool == true)
+        }
+    }
+
+    /// The first note the call was delivered to that the app may open: an obsidian:// link, an
+    /// https link a webhook answered with, the Markdown file a folder destination wrote, or the
+    /// Notes app for a call put in Apple Notes (Notes has no link to one note).
+    nonisolated static func noteLink(_ dir: URL) -> URL? {
+        for x in delivered(dir) where x.ok {
+            if let u = URL(string: x.link), ["obsidian", "https"].contains(u.scheme?.lowercased() ?? "") { return u }
+            if x.type == "folder", x.where_.hasPrefix("/"), x.where_.hasSuffix(".md"),
+               FileManager.default.fileExists(atPath: x.where_) { return URL(fileURLWithPath: x.where_) }
+            if x.type == "apple-notes" { return URL(fileURLWithPath: "/System/Applications/Notes.app") }
+        }
+        return nil
+    }
+
+    /// " Couldn't send it to crm yet; trying again later." when a destination failed, else "".
+    func deliveryNote(_ dir: URL) -> String {
+        let all = Self.delivered(dir)
+        let later = all.filter { !$0.ok && !$0.final }.map { $0.name }
+        let refused = all.filter { !$0.ok && $0.final }.map { $0.name }
+        var s = later.isEmpty ? "" : " Couldn't send it to \(later.joined(separator: ", ")) yet; trying again later."
+        if !refused.isEmpty { s += " \(refused.joined(separator: ", ")) refused it; see pipeline.log in the call folder." }
+        return s
+    }
+
+    /// A later try at the destinations that failed (Processor.onDelivery).
+    func delivered(_ dir: URL, _ ok: Bool) {
+        let failed = Self.delivered(dir).filter { !$0.ok }.map { $0.name }
+        if ok {
+            Log.call(dir, "sent to every destination")
+        } else if Processor.deliveryAttempts(dir) >= Processor.maxDeliveryAttempts {
+            notify("Couldn't send a call to \(failed.joined(separator: ", "))",
+                   "\(dir.lastPathComponent): see pipeline.log in the call folder. Check that destination in Settings; it is tried again when the app restarts.", id: Self.noteID("deliver", dir))
+        }
+        refreshIcon()
+    }
+
+    /// result.json is written by the model, which read untrusted call content: only ever open
+    /// an https Notion link from it, never another scheme or site.
+    nonisolated static func notionURL(_ s: String) -> URL? {
+        guard let u = URL(string: s), u.scheme == "https", let h = u.host, isNotionHost(h) else { return nil }
+        return u
+    }
+
+    /// The hosts a Notion page link may have: the same list as the pipeline's (pipeline/notion_ids.py
+    /// HOSTS), so a call the pipeline filed with a link shows it here too. A published page is
+    /// <name>.notion.site; bare notion.site is no page's host.
+    static let notionHosts: Set<String> = ["notion.so", "www.notion.so", "notion.com", "www.notion.com", "app.notion.com"]
+
+    nonisolated static func isNotionHost(_ host: String) -> Bool {
+        let h = host.lowercased()
+        return notionHosts.contains(h) || h.range(of: #"^[a-z0-9][a-z0-9-]*\.notion\.site$"#, options: .regularExpression) != nil
+    }
+
+    // MARK: where a call goes, when its type is set to "ask"
+    func askingCalls() -> [URL] {
+        let fm = FileManager.default
+        return ((try? fm.contentsOfDirectory(at: config.recordingsURL, includingPropertiesForKeys: nil)) ?? [])
+            .filter { fm.fileExists(atPath: $0.appendingPathComponent(".asking").path) && !fm.fileExists(atPath: $0.appendingPathComponent(".filed").path) }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// A call's name for the menu and notifications: the one Home shows (CallTitle.ofCall), else
+    /// its folder's name.
+    nonisolated static func callName(_ dir: URL) -> String {
+        let t = CallTitle.ofCall(meta: CallMarkers.json(dir.appendingPathComponent("meta.json")),
+                                 result: CallMarkers.json(dir.appendingPathComponent("result.json")))
+        return t.isEmpty ? dir.lastPathComponent : t
+    }
+
+    /// What the filing session wrote about the call (model output, so only shown, never acted on).
+    /// `unsure`: it couldn't tell the call's type (`guess` is its best guess).
+    /// `guessType` is the guess as a type name, only when it is one of the call types (Config).
+    func askInfo(_ dir: URL) -> (title: String, line: String, unsure: Bool, guess: String, guessType: String) {
+        let j = (try? JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("ask.json")))) as? [String: Any]
+        let t = (j?["title"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(120)) } ?? Self.callName(dir)
+        let l = (j?["one_line"] as? String).map { String($0.prefix(200)) } ?? ""
+        let raw = String(((j?["call_type"] as? String) ?? "").prefix(30))
+        let known = Config.peek().callTypes.keys.contains(raw) && raw != "personal"
+        return (t, l, j?["unsure"] as? Bool == true, raw.replacingOccurrences(of: "_", with: " "), known ? raw : "")
+    }
+
+    /// A call waiting for the owner: a notification with File to team / Keep private, and a card
+    /// that stays on screen (the notification alone was easy to miss), also offering another type.
+    func askWhere(_ dir: URL, remind: Bool = true) {
+        let a = askInfo(dir)
+        if remind {
+            let why = a.unsure ? "\(AI.name) couldn't tell what kind of call this was\(a.guess.isEmpty ? "" : " (maybe \(a.guess))"). " : ""
+            notify("Where should this call go?", why + (a.line.isEmpty ? "" : a.line + " ") + "File to team or Keep private? No answer in a day keeps it private.",
+                   subtitle: String(a.title.prefix(120)), category: "share", dir: dir, id: Self.noteID("share", dir))
+            askCards[dir.path]?.dismiss()
+            if a.unsure, !a.guessType.isEmpty {
+                // Unsure of the type: the button names where the guess goes, worked out now.
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let goes = Self.placeWord(dir)
+                    DispatchQueue.main.async { self.showAskCard(dir, a, goes: goes) }
+                }
+            } else {
+                showAskCard(dir, a, goes: nil)
+            }
+        }
+        refreshIcon()
+    }
+
+    /// The card for a call that asks where it goes. `goes`: where its guessed type goes (placeWord).
+    /// Not shown when the call no longer asks (answered meanwhile).
+    private func showAskCard(_ dir: URL, _ a: (title: String, line: String, unsure: Bool, guess: String, guessType: String),
+                             goes: String?) {
+        guard FileManager.default.fileExists(atPath: dir.appendingPathComponent(".asking").path) else { return }
+        askCards.removeValue(forKey: dir.path)?.dismiss()
+        // What the recorder itself knows (when, how long, which app) beside the model's words.
+        let facts = CallItem.item(dir).subtitle
+        var c = CardContent(kind: .ask)
+        c.title = String(a.title.prefix(200))
+        c.subtitle = facts
+        if a.unsure, !a.guess.isEmpty {
+            c.chips.append(.init(symbol: "tag", text: "Maybe \(a.guess)", tint: .blue, help: "\(AI.name) couldn't tell what kind of call this was."))
+        }
+        // The guess is on the chip: said once.
+        let unsure = a.unsure ? "\(AI.name) couldn't tell what kind of call this was." : ""
+        c.body = unsure + (a.line.isEmpty ? "" : (unsure.isEmpty ? "" : "\n") + a.line)
+        c.bodyLines = 5
+        c.footer = "No answer in a day keeps it private."
+        if a.unsure, !a.guessType.isEmpty {
+            // Unsure of the type: the answer is the type, and it goes where that type goes.
+            c.actions.append(CardAction(title: "It's \(a.guess)" + (goes.map { " (\($0))" } ?? "")) { [weak self] in
+                // Pressing it closes the card; if the change didn't go through, the question
+                // comes back, when the call still asks (a change that failed partway may have
+                // answered it). An "ask" type still needs Team or Private (exit 23, the card on Home).
+                self?.refile(dir, a.guessType, nil) { ok, _ in
+                    guard !ok, FileManager.default.fileExists(atPath: dir.appendingPathComponent(".asking").path) else { return }
+                    self?.askWhere(dir)
+                }
+            })
+        } else {
+            c.actions.append(CardAction(title: "File to team") { [weak self] in self?.decide(dir, "shared") })
+        }
+        c.actions.append(CardAction(title: "Keep private") { [weak self] in self?.decide(dir, "private") })
+        c.more = [CardAction(title: "Other type…") { [weak self] in self?.pickType(dir) }]
+        let card = PopupPanel.show(c, countdown: 3600)
+        askCards[dir.path] = card
+    }
+
+    /// The owner's answer (or the one-day default): run the filing again with it.
+    func decide(_ dir: URL, _ choice: String) {
+        let fm = FileManager.default
+        guard ["shared", "private"].contains(choice), fm.fileExists(atPath: dir.appendingPathComponent(".asking").path) else { return }
+        try? choice.write(to: dir.appendingPathComponent(".share-decision"), atomically: true, encoding: .utf8)
+        try? fm.removeItem(at: dir.appendingPathComponent(".asking"))
+        try? fm.removeItem(at: dir.appendingPathComponent("ask.json"))
+        try? fm.removeItem(at: dir.appendingPathComponent(".guess-place"))
+        clearNotification(Self.noteID("share", dir))   // answered: the question goes
+        askCards.removeValue(forKey: dir.path)?.dismiss()
+        Log.call(dir, "owner chose \(choice)")
+        processor.enqueue(dir)
+        refreshIcon()
+    }
+
+    func expireAsks() {
+        guard Date().timeIntervalSince(lastAskSweep) > 60 else { return }
+        lastAskSweep = Date()
+        for d in askingCalls() {
+            let t = (try? FileManager.default.attributesOfItem(atPath: d.appendingPathComponent(".asking").path))?[.modificationDate] as? Date
+            if let t, Date().timeIntervalSince(t) > 24 * 3600 { Log.call(d, "no answer in a day; keeping it private"); decide(d, "private") }
+        }
+    }
+
+    // MARK: changing a call's type (Home → Recent calls → its … menu)
+
+    /// pipeline/refile.py run: moves or trashes its Notion page, or files it again, so the call is
+    /// where its new type goes. Never beside a filing of the same call (the folder lock, and here).
+    func refile(_ dir: URL, _ type: String, _ choice: String?, done: @escaping (Bool, String) -> Void) {
+        guard !processor.holds(dir) else { done(false, "It is being filed right now: try again when it is done."); return }
+        guard !refilesRunning.contains(dir.path) else { done(false, "Its type is being changed right now."); return }
+        refilesRunning.insert(dir.path)
+        let p = Pipeline.process("refile.py", ["run", dir.path, type] + (choice.map { [$0] } ?? []))
+        // What refile.py says on stderr (a crash, a destination that failed) goes to the call's
+        // own log, after what is there (O_APPEND: refile.py and its session append to it too).
+        let logFD = Darwin.open(dir.appendingPathComponent("pipeline.log").path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+        let errLog: FileHandle? = logFD >= 0 ? FileHandle(fileDescriptor: logFD, closeOnDealloc: true) : nil
+        let out = Pipe(); p.standardOutput = out; p.standardError = errLog ?? FileHandle.nullDevice
+        // Team or Private alone (the type stays): said as that, not as a change of type.
+        let placeOnly = choice != nil && CallItem.item(dir).callType.caseInsensitiveCompare(type) == .orderedSame
+        do { try p.run() } catch {
+            refilesRunning.remove(dir.path)
+            done(false, "Couldn't run the recorder's pipeline: reinstall with scripts/install.sh."); return
+        }
+        Log.call(dir, "changing its type to \(type)\(choice.map { " (\($0))" } ?? "")")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            p.waitUntilExit()
+            let rc = p.terminationReason == .exit ? p.terminationStatus : -1
+            let end = PipelineExit(rawValue: rc)
+            let last = text.split(separator: "\n").last.map { String($0.prefix(400)) } ?? ""
+            DispatchQueue.main.async {
+                let said = "change of type exited \(rc)\(end.map { " (\($0))" } ?? ""): \(last)"
+                // 1: refused before anything was done (said in its line); a signal (-1) is the app quitting.
+                if end?.isFailure ?? (rc != 1 && rc != -1) { Log.callError(dir, said) } else { Log.call(dir, said) }
+                self.refilesRunning.remove(dir.path)
+                let label = type.replacingOccurrences(of: "_", with: " ")
+                switch end {
+                case .notMoved?:
+                    // The type changed here, but the Notion page isn't this Mac's to move: said
+                    // plainly, never as done.
+                    if FileManager.default.fileExists(atPath: dir.appendingPathComponent(".deliver-pending").path) {
+                        self.processor.enqueue(dir)   // a destination failed: sent again later
+                    }
+                    let why = last.prefix(1).uppercased() + last.dropFirst()
+                    self.notify("Not moved in Notion", why, id: Self.noteID("filing", dir))
+                    done(false, why)
+                case .needsChoice?:
+                    // This type asks where it goes: the confirm card on Home has Team and Private.
+                    self.clearNotification(Self.noteID("filing", dir))
+                    self.confirmRefile(dir, type, nil)
+                    done(true, "")
+                case .filed?, .deliveryFailed?:
+                    if end == .deliveryFailed { self.processor.enqueue(dir) }   // a destination failed: sent again later
+                    // Exit 0 with nothing done (it was already filed that way) is not a move.
+                    let noChange = end == .filed && last.lowercased().hasPrefix("nothing to change")
+                    let what = noChange ? "No change" : !placeOnly ? "Changed to \(label)" : choice == "private" ? "Made private" : "Moved to the team"
+                    self.notify(what, last.prefix(1).uppercased() + last.dropFirst() + ".", id: Self.noteID("filing", dir))
+                    done(true, "")
+                case .fileAgain?:
+                    // Filed again from the start with this type (refile.py reset the folder). A
+                    // question about it that was waiting is answered by this.
+                    self.clearNotification(Self.noteID("share", dir))
+                    self.clearNotification(Self.noteID("filing", dir))
+                    self.askCards.removeValue(forKey: dir.path)?.dismiss()
+                    self.processor.enqueue(dir)
+                    done(true, "")
+                case .partway?:
+                    // refile.py itself failed while changing it, or the page's Type was set and the
+                    // page then didn't move (its last line says which): the page or the folder may
+                    // be half changed, so never "nothing was changed".
+                    let why = last.isEmpty ? "Failed partway" : last.prefix(1).uppercased() + last.dropFirst()
+                    self.notify("Couldn't change the call's type",
+                                why + ". Check the call in Notion and pipeline.log in the call's folder.",
+                                id: Self.noteID("filing", dir))
+                    done(false, "Couldn't change it: " + why + " (check the call in Notion and pipeline.log in its folder)")
+                default:
+                    var why = last.hasPrefix("not changed: ") ? String(last.dropFirst("not changed: ".count)) : last
+                    if why.isEmpty { why = "see pipeline.log in the call's folder" }
+                    why = why.prefix(1).uppercased() + why.dropFirst()
+                    // 1 (refused), 14 (Notion couldn't be changed) and 15 (being filed right now) changed
+                    // nothing. Any other end (a crash, a kill) may have stopped part-way.
+                    let clean = rc == 1 || end == .failed || end == .busy
+                    self.notify("Couldn't change the call's type",
+                                why + (clean ? ". Nothing was changed." : ". It may have stopped part-way: check the call in Notion, and pipeline.log in the call's folder."),
+                                id: Self.noteID("filing", dir))
+                    done(false, "Couldn't change it: " + why + (clean ? "" : " (check the call in Notion, and pipeline.log in its folder)"))
+                }
+                self.refreshIcon()
+            }
+        }
+    }
+
+    @objc func shareChosen(_ s: NSMenuItem) {
+        guard let (d, c) = s.representedObject as? (URL, String) else { return }
+        decide(d, c)
+    }
+}

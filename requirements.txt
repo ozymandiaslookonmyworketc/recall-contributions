@@ -1,0 +1,15 @@
+# Python packages for the pipeline's venv (~/Library/Application Support/CallRecorder/venv).
+# install.sh installs these, and again whenever this file changes (also on automatic updates).
+# Pinned to the versions the maintainers run. To move one, change it here, test, and release.
+# Only these direct packages are pinned: the packages they depend on (mlx, numba, ...) and pip itself
+# come in at whatever version pip picks. They need Python 3.12 or newer (install.sh sees to it).
+mlx-whisper==0.4.3
+av==19.0.2
+pillow==13.0.0
+numpy==2.5.5
+speechbrain==1.1.2
+torch==2.15.0
+torchaudio==2.11.1
+silero-vad==6.3
+cryptography==51.0.0
+huggingface_hub==2.5.0

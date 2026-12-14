@@ -1,0 +1,11 @@
+.build/
+*.m4a
+*.mp4
+*.wav
+__pycache__/
+.DS_Store
+# Never commit keys or someone's settings (install.sh --deploy-key / --profile take files from anywhere)
+deploy_key*
+*.pem
+/*settings*.json
+.pytest_cache/

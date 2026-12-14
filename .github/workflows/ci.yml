@@ -1,0 +1,59 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    # A hosted macOS runner. Don't switch this to a self-hosted runner: the workflow runs on pull
+    # requests, and in a public repo that runs code from anyone's fork on that machine (a maintainer's
+    # Mac holds the release key and recordings). A self-hosted runner needs its own push-only workflow.
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell scripts parse (with macOS's own bash 3.2, which runs them)
+        run: for f in install scripts/*.sh pipeline/*.sh test/updater/*.sh; do [ -f "$f" ] && /bin/bash -n "$f"; done
+      - name: shellcheck (errors only, if installed)
+        run: if command -v shellcheck >/dev/null; then shellcheck -S error install scripts/*.sh test/updater/*.sh; else echo "shellcheck not installed; skipped"; fi
+      - name: Updater tests (signed tags, junk tags, rollback, lock)
+        run: test/updater/run.sh
+      - name: Updater moving to another repo (end to end)
+        run: test/updater/move.sh
+      - name: A Mac installed under another bundle id moves to today's (agents, preferences, uninstall)
+        run: test/updater/rename.sh
+      - name: One-line installer (signed releases only)
+        run: test/updater/bootstrap.sh
+      - name: swift build
+        run: swift build
+      - name: swift test
+        run: if [ -d Tests ]; then if [ -x scripts/test-swift.sh ]; then scripts/test-swift.sh; else swift test; fi; else echo "no Tests directory; skipped"; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python tests (light deps only; no Whisper or torch)
+        run: |
+          if [ -n "$(find test -name 'test_*.py' -print -quit)" ]; then
+            python3 -m venv "$RUNNER_TEMP/venv"
+            "$RUNNER_TEMP/venv/bin/python" -m pip install -q pytest pytest-xdist numpy cryptography av pillow ruff
+            # pyflakes only (unused imports and names, undefined names): no style rules.
+            "$RUNNER_TEMP/venv/bin/ruff" check --select F pipeline test
+            "$RUNNER_TEMP/venv/bin/python" -m pytest test -q -n auto --durations=10
+          else
+            echo "no Python tests; skipped"
+          fi
+      - name: OpenAI (Codex) end to end, against a stand-in model server
+        # A fixed Codex (the newest patch of the minor version in codex_shim.TESTED_TO; a test keeps
+        # the two the same), so that a Codex release doesn't turn every pull request red. To move
+        # to a newer one: run these tests with it, fix what it changed, then raise both.
+        run: |
+          if command -v npm >/dev/null && npm install -g -q @openai/codex@0.177 >/dev/null 2>&1 && command -v codex >/dev/null; then
+            CODEX_TEST_BIN="$(command -v codex)" "$RUNNER_TEMP/venv/bin/python" -m pytest test/test_codex.py -q -k e2e
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            # On main these tests must run: they are the only ones that drive the real Codex CLI.
+            echo "couldn't install Codex: the end-to-end tests did not run"; exit 1
+          else
+            echo "couldn't install Codex; skipped"
+          fi

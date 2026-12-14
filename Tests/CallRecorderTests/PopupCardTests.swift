@@ -1,0 +1,78 @@
+import Testing
+import Foundation
+@testable import CallRecorder
+
+/// The popup cards: what the Ready card's chips say (the call's type, where it went, which one-click
+/// change it offers), and how card text is cut and labelled.
+@Suite struct PopupCardTests {
+    @Test func teamCallOffersMakePrivateWhenThereIsAPrivateDatabase() {
+        let r = AppController.readyChips(place: "shared", type: "sales", teamSetUp: true, privateSetUp: true)
+        #expect(r.type == "Sales")
+        #expect(r.place?.text == "Shared with your team")
+        #expect(r.move == .makePrivate)
+        #expect(r.canChangeType)
+        // No private database: nothing to move it to from the card.
+        #expect(AppController.readyChips(place: "shared", type: "sales", teamSetUp: true, privateSetUp: false).move == nil)
+    }
+
+    @Test func privateOrLocalCallOffersShareOnlyWithATeamDatabase() {
+        let p = AppController.readyChips(place: "private", type: "other_business", teamSetUp: true, privateSetUp: true)
+        #expect(p.type == "Other business")
+        #expect(p.place?.text == "Private, only you")
+        #expect(p.move == .share)
+        #expect(AppController.readyChips(place: "local", type: "sales", teamSetUp: true, privateSetUp: false).move == .share)
+        #expect(AppController.readyChips(place: "private", type: "sales", teamSetUp: false, privateSetUp: true).move == nil)
+    }
+
+    @Test func personalAndEmptyCallsShowTheirTypeButAreNotMoved() {
+        for t in ["personal", "empty"] {
+            let r = AppController.readyChips(place: "private", type: t, teamSetUp: true, privateSetUp: true)
+            #expect(r.type == (t == "personal" ? "Personal" : nil))
+            #expect(r.move == nil)
+            #expect(!r.canChangeType)
+        }
+        let none = AppController.readyChips(place: "shared", type: "", teamSetUp: true, privateSetUp: true)
+        #expect(none.type == nil)
+        #expect(none.move == nil)
+    }
+
+    @Test func placeChipNamesWhereItWent() {
+        #expect(AppController.readyChips(place: "local", type: "sales", teamSetUp: false, privateSetUp: false).place?.text == "Only on this Mac")
+        #expect(AppController.readyChips(place: "local", type: "sales", teamSetUp: false, privateSetUp: false,
+                                         sentTo: ["Obsidian"]).place?.text == "Filed to Obsidian")
+        #expect(AppController.readyChips(place: "Board vault", type: "board", teamSetUp: false, privateSetUp: false).place?.text == "Filed to Board vault")
+        #expect(AppController.readyChips(place: "", type: "sales", teamSetUp: true, privateSetUp: true).place == nil)
+        // A long database name is cut: the chip stays on the card.
+        let long = AppController.readyChips(place: String(repeating: "x", count: 90), type: "", teamSetUp: false, privateSetUp: false)
+        #expect((long.place?.text.count ?? 0) <= "Filed to ".count + 40)
+    }
+
+    @Test func briefLabelsAreBoldOnlyForShortLabels() {
+        #expect(CardView.label(of: "Last time (2 Dec): asked about pricing.")?.0 == "Last time (2 Dec): ")
+        #expect(CardView.label(of: "Raise: the pilot.")?.1 == "the pilot.")
+        // A sentence with a colon later on (a full stop before it), or a long lead-in, is not a label.
+        #expect(CardView.label(of: "Dana runs procurement. She said: no.") == nil)
+        #expect(CardView.label(of: "Dana Levi, Head of Procurement at Northwind said: yes") == nil)
+        #expect(CardView.label(of: "No colon here") == nil)
+        #expect(String(CardView.labelled("Raise: a\n\nOpen, you: b").characters) == "Raise: a\nOpen, you: b")
+    }
+
+    @Test func longQuotesKeepTheirEnd() {
+        let heard = String(repeating: "word ", count: 80) + "the end"
+        let q = CardView.quoted(heard)
+        #expect(q.hasPrefix("“…"))
+        #expect(q.hasSuffix("the end”"))
+        #expect(q.count < 175)
+        #expect(CardView.quoted("short") == "“short”")
+        // No space to cut at: the end is still shown.
+        let noSpaces = String(repeating: "字", count: 200)
+        #expect(CardView.quoted(noSpaces) == "“…" + String(repeating: "字", count: 160) + "”")
+    }
+
+    @Test func demoCardsAllHaveAnEyebrowAndFitTheirButtons() {
+        for (name, s) in CardDemo.all() {
+            #expect(!(s.content.eyebrow ?? s.content.kind.label).isEmpty, "\(name)")
+            #expect(s.content.actions.count <= 3, "\(name)")
+        }
+    }
+}

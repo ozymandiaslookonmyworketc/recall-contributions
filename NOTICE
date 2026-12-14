@@ -1,0 +1,9 @@
+Call Recorder
+Copyright 2026 the Call Recorder authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository ships no third-party code or models. The installer downloads
+the Python packages in requirements.txt from PyPI, and the Whisper and speaker
+models from Hugging Face, each under its own licence. README.md -> "Built on"
+lists them.

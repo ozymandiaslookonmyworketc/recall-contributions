@@ -1,0 +1,7 @@
+#!/bin/sh
+# Call Recorder's stand-in for the `claude` command when the owner chose OpenAI: runs Codex with the
+# same arguments and limits (codex_shim.py says how).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PY="$HOME/Library/Application Support/CallRecorder/venv/bin/python"
+[ -x "$PY" ] || PY="$(command -v python3)"
+exec "$PY" -I "$HERE/codex_shim.py" "$@"

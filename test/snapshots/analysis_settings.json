@@ -1,0 +1,97 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/transcript.md)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/transcript.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/audio_analysis.md)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/frames/**)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/explains.md)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/meta.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/earlier.md)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/linkedin-matches.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**)"
+    ],
+    "deny": [
+      "Bash",
+      "WebFetch",
+      "WebSearch",
+      "Task",
+      "Agent",
+      "NotebookEdit",
+      "ToolSearch",
+      "mcp__claude_ai_Notion",
+      "mcp__claude_ai_Google_Calendar",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/.*)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/.*/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/CLAUDE*.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/[Cc][Ll][Aa][Uu][Dd][Ee]*.[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/AGENTS*.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/[Aa][Gg][Ee][Nn][Tt][Ssſ]*.[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/CLAUDE*.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/[Cc][Ll][Aa][Uu][Dd][Ee]*.[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/AGENTS*.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/[Aa][Gg][Ee][Nn][Tt][Ssſ]*.[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/.claude/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/.[Cc][Ll][Aa][Uu][Dd][Ee]/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/.codex/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/.[Cc][Oo][Dd][Ee][Xx]/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/.mcp.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**/.[Mm][Cc][Pp].[Jj][Ssſ][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/*/*)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/*/**/*)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/.voices.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/.[Vv][Oo][Ii][Cc][Ee][Ssſ].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/call.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Cc][Aa][Ll][Ll].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/result.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Rr][Ee][Ssſ][Uu][Ll][Tt].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/waiting.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Ww][Aa][Ii][Tt][Ii][Nn][Gg].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/ask.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Aa][Ssſ][KkK].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/speakers.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Ssſ][Pp][Ee][Aa][KkK][Ee][Rr][Ssſ].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/summary.md)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Ssſ][Uu][Mm][Mm][Aa][Rr][Yy].[Mm][Dd])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/feedback.md)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Ff][Ee][Ee][Dd][Bb][Aa][Cc][KkK].[Mm][Dd])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/notes.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Nn][Oo][Tt][Ee][Ssſ].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/moments.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Mm][Oo][Mm][Ee][Nn][Tt][Ssſ].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/followup.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Ff][Oo][Ll][Ll][Oo][Ww][Uu][Pp].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/keyframes.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[KkK][Ee][Yy][Ff][Rr][Aa][Mm][Ee][Ssſ].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/claude_output.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Cc][Ll][Aa][Uu][Dd][Ee]_[Oo][Uu][Tt][Pp][Uu][Tt].[Jj][Ssſ][Oo][Nn])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/claude_session_id)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Cc][Ll][Aa][Uu][Dd][Ee]_[Ssſ][Ee][Ssſ][Ssſ][Ii][Oo][Nn]_[Ii][Dd])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/claude_sessions.txt)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Cc][Ll][Aa][Uu][Dd][Ee]_[Ssſ][Ee][Ssſ][Ssſ][Ii][Oo][Nn][Ssſ].[Tt][Xx][Tt])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/pipeline.log*)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Pp][Ii][Pp][Ee][Ll][Ii][Nn][Ee].[Ll][Oo][Gg]*)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/review.html)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[Rr][Ee][Vv][Ii][Ee][Ww].[Hh][Tt][Mm][Ll])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/keyframes/**)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/[KkK][Ee][Yy][Ff][Rr][Aa][Mm][Ee][Ssſ]/**)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/.*)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/.*/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/session_wait.py",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}

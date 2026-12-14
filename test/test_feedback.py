@@ -1,0 +1,294 @@
+"""Suggest a feature (pipeline/feedback.py): where ideas go, the write-up, the GitHub address, and
+the check that keeps personal data out of what an idea or a built change publishes."""
+import json
+import os
+import subprocess
+import sys
+import urllib.parse
+
+import feedback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+
+def test_slug_reads_github_addresses_only():
+    assert feedback.slug("https://github.com/acme/recall.git") == "acme/recall"
+    assert feedback.slug("https://github.com/acme/recall") == "acme/recall"
+    assert feedback.slug("git@github.com:Acme/Recall.git") == "Acme/Recall"
+    assert feedback.slug("ssh://git@github.com/acme/recall.git") == "acme/recall"
+    for bad in ("https://gitlab.com/acme/recall", "https://github.com/acme", "https://github.com/a/b/c",
+                "https://github.com/../x", "", "file:///tmp/x", "https://github.com/acme/recall?x=1"):
+        assert feedback.slug(bad) == "", bad
+
+
+def _repo(tmp_path, origin, source=None):
+    r = tmp_path / "src"
+    subprocess.run(["git", "init", "-q", str(r)], check=True)
+    subprocess.run(["git", "-C", str(r), "remote", "add", "origin", origin], check=True)
+    if source is not None:
+        (r / "scripts").mkdir()
+        (r / "scripts" / "update-source").write_text(source)
+    (r / "x").write_text("x")
+    subprocess.run(["git", "-C", str(r), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(r), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x"], check=True)
+    return r
+
+
+def test_ideas_go_where_this_mac_updates_from(tmp_path):
+    _repo(tmp_path, "git@github.com:acme/old.git")
+    assert feedback.repo({}, support=str(tmp_path), source=str(tmp_path / "none")) == "acme/old"
+
+
+def test_a_move_of_the_project_moves_ideas_too(tmp_path):
+    _repo(tmp_path, "https://github.com/acme/old.git", "# moved\nhttps://github.com/acme/recall.git\n")
+    assert feedback.repo({}, support=str(tmp_path), source=str(tmp_path / "none")) == "acme/recall"
+
+
+def test_the_setting_wins_and_a_bad_one_is_ignored(tmp_path):
+    _repo(tmp_path, "https://github.com/acme/old.git")
+    assert feedback.repo({"feedbackRepo": "me/fork"}, support=str(tmp_path), source="") == "me/fork"
+    assert feedback.repo({"feedbackRepo": "not a repo"}, support=str(tmp_path), source="") == "acme/old"
+    assert feedback.repo({"feedbackRepo": "../x"}, support=str(tmp_path), source="") == "acme/old"
+
+
+def test_no_repo_known(tmp_path):
+    assert feedback.repo({}, support=str(tmp_path), source=str(tmp_path / "none")) == ""
+    assert feedback.places("") == {}
+    assert feedback.places("acme/recall")["ideas"] == "https://github.com/acme/recall/discussions/categories/ideas"
+
+
+def test_findings_catch_what_is_personal():
+    c = {"ownerName": "Noa Barak", "teammates": ["Yoav Peled", "yoav@acme-corp.io"]}
+    text = ("mail noa.sample@gmail.com or call +972 54 123 4567; see /Users/noab/CallRecordings;"
+            " https://www.notion.so/Acme-0123456789abcdef0123456789abcdef; key ghp_" + "a" * 36 +
+            "; Yoav said so")
+    kinds = {k for k, _ in feedback.findings(text, c, home="/Users/noab")}
+    assert kinds == {"an email address", "a phone number", "a folder in someone's home", "a Notion page",
+                     "a key or token", "your or a teammate's name", "your Mac account name"}
+    # The key itself is never printed whole.
+    assert not any(v.startswith("ghp_" + "a" * 20) for _, v in feedback.findings(text, c))
+
+
+def test_findings_leave_placeholders_and_code_alone():
+    text = ("dana@example.com, alex@yourco.com, 123+octo@users.noreply.github.com, /Users/you/x, version 1.2.3.4,"
+            " timeout 600000, Co-Authored-By: Claude <noreply@anthropic.com>, Noah's ark")
+    assert feedback.findings(text, {"ownerName": "Noa"}, home="/Users/runner") == []
+    assert feedback.findings("annotation", {"ownerName": "Noa"}) == []
+
+
+def test_only_added_lines_are_scanned():
+    diff = "--- a/x\n+++ b/x\n-old me@gmail.com\n+new line\n context@gmail.com\n"
+    assert feedback.added_lines(diff).split("\n") == ["x", "new line"]
+
+
+def test_scan_sees_lines_that_look_like_headers_file_names_and_binaries():
+    diff = ("diff --git a/notes/noa.sample@gmail.com.md b/notes/noa.sample@gmail.com.md\n"
+            "+++ b/notes/noa.sample@gmail.com.md\n++++i; mail bob@sample.io\n"
+            "Binary files /dev/null and b/shot.png differ\n")
+    found = feedback.findings(feedback.added_lines(diff), {})
+    vals = [v for _, v in found]
+    assert any(v.startswith("noa.sample@gmail.com") for v in vals) and "bob@sample.io" in vals
+    assert any(k.startswith("a binary file") for k, _ in found)
+
+
+def test_dates_times_and_number_lists_are_no_phone_numbers():
+    text = "2026-12-07 10-00-00, 09.12.2026 14:00, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 1700000000.000200"
+    assert feedback.findings(text, {}) == []
+    for p in ("+1 212 555 0100", "054-123-4567", "(212) 555-0100", "+972-54-123-4567"):
+        assert feedback.findings(p, {}) == [("a phone number", p)], p
+
+
+def test_names_that_are_everyday_words_are_left_alone():
+    c = {"ownerName": "Will Grant", "teammates": ["Mark May"]}
+    text = "The app will show a mark in May; grant access."
+    assert feedback.findings(text, c) == []
+    assert feedback.scrub(text, c) == text
+
+
+def test_placeholder_local_parts_at_real_domains_are_caught():
+    assert feedback.findings("alex@realcompany.com you@bigcorp.io", {})
+
+
+def test_scrub_takes_personal_bits_out():
+    c = {"ownerName": "Noa Barak"}
+    out = feedback.scrub("Noa here: email noa@gmail.com, token sk-ant-" + "x" * 30, c)
+    assert "noa@gmail.com" not in out and "sk-ant-" not in out and "Noa" not in out
+    assert "[name]" in out and "[removed]" in out
+    n = feedback.scrub("see https://www.notion.so/Acme-customer-call-notes-0123456789abcdef0123456789abcdef?v=1")
+    assert "0123456789abcdef" not in n
+
+
+def test_link_fills_in_the_new_issue_page(tmp_path):
+    (tmp_path / "version").write_text("0123456789abcdef0123 Some commit\n")
+    u = feedback.link("Show  the agenda", "## What I'd like\nAn agenda.", "acme/recall", {}, support=str(tmp_path))
+    p = urllib.parse.urlparse(u)
+    assert (p.scheme, p.netloc, p.path) == ("https", "github.com", "/acme/recall/issues/new")
+    q = urllib.parse.parse_qs(p.query)
+    assert q["title"] == ["Show the agenda"] and q["labels"] == ["idea"] and q["template"] == ["idea.md"]
+    assert q["body"][0].startswith("## What I'd like\nAn agenda.") and "Call Recorder 0123456789ab" in q["body"][0]
+    assert feedback.link("x", "y", "not a repo", {}) == ""
+    assert feedback.link("x", "y", "-x/y", {}) == ""
+
+
+def test_link_stays_short_enough_for_github(tmp_path):
+    cut = []
+    u = feedback.link("t" * 500, "é" * 20000, "acme/recall", {}, support=str(tmp_path), cut=cut)
+    assert len(u) <= feedback.URL_MAX and cut == [True]
+    assert "clipboard" in urllib.parse.parse_qs(urllib.parse.urlparse(u).query)["body"][0]
+    cut = []
+    feedback.link("t", "short", "acme/recall", {}, support=str(tmp_path), cut=cut)
+    assert cut == []
+
+
+def test_footer_never_carries_what_the_version_file_says_besides_a_commit(tmp_path):
+    (tmp_path / "version").write_text("unknown (installed from a copy without git history)\n")
+    assert "unknown" in feedback.footer({}, str(tmp_path))
+    (tmp_path / "version").write_text("/Users/noab/secret\n")
+    assert "noab" not in feedback.footer({}, str(tmp_path))
+
+
+class _Run:
+    def __init__(self, out="", rc=0, err=""):
+        self.out, self.rc, self.err, self.args = out, rc, err, None
+
+    def __call__(self, args, **kw):
+        self.args, self.kw = args, kw
+        return subprocess.CompletedProcess(args, self.rc, self.out, self.err)
+
+
+def test_write_up_runs_with_no_tools_and_takes_personal_bits_out():
+    run = _Run('Sure! {"title": "Agenda on the Join card", "body": "## What I\'d like\\nMail noa@gmail.com"}')
+    got = feedback.write("put the agenda on the join card, Noa", {"ownerName": "Noa"}, claude="/bin/claude", run=run)
+    assert got["title"] == "Agenda on the Join card"
+    assert "noa@gmail.com" not in got["body"]
+    a = run.args
+    assert a[a.index("--tools") + 1] == "" and "--strict-mcp-config" in a
+    assert run.kw["env"]["ENABLE_CLAUDEAI_MCP_SERVERS"] == "false"
+    # The owner's name never reaches the model either, and none of their project files load.
+    assert "Noa" not in a[a.index("-p") + 1]
+    assert run.kw["cwd"] != os.path.expanduser("~") and not os.path.exists(run.kw["cwd"])
+
+
+def test_write_up_failures_say_what_to_do():
+    assert "error" in feedback.write("", {}, claude="/bin/claude", run=_Run())
+    assert "error" in feedback.write("x", {}, claude="/bin/claude", run=_Run("no json here"))
+    assert "error" in feedback.write("x", {}, claude="/bin/claude", run=_Run('{"title": 3, "body": "b"}'))
+    assert "error" in feedback.write("x", {}, claude="/bin/claude", run=_Run("", rc=1))
+    signed = feedback.write("x", {}, claude="/bin/claude", run=_Run("", rc=1, err="Not logged in · Please run /login"))
+    assert "sign" in signed["error"].lower()
+
+
+def test_build_settings_keep_the_ai_away_from_private_files_and_sending():
+    s = feedback.build_settings()
+    sb = s["sandbox"]
+    assert sb["enabled"] is True and sb["allowUnsandboxedCommands"] is False
+    assert s["permissions"]["blockReadsOutsideWorkingDirectories"] is True
+    deny = s["permissions"]["deny"]
+    for p in ("~/CallRecordings/**", "~/Library/Application Support/CallRecorder/**", "~/Library/Logs/CallRecorder/**"):
+        assert f"Read({p})" in deny and f"Edit({p})" in deny
+    for d in ("Bash(git push:*)", "Bash(gh:*)", "Bash(curl:*)", "WebFetch"):
+        assert d in deny
+    # Nothing private may be written to by the sandbox either.
+    assert not any("CallRecord" in w for w in sb["filesystem"]["allowWrite"])
+    # Whole paths (seen on a Mac: "~" there wasn't expanded, so SwiftPM couldn't write its cache).
+    assert all(w.startswith("/") for w in sb["filesystem"]["allowWrite"])
+    s2 = open(os.path.join(ROOT, "scripts", "build-feature.sh")).read()
+    assert "swift build --disable-sandbox" in s2 and "test-swift.sh --disable-sandbox" in s2
+
+
+def test_link_command_scrubs_title_and_gives_the_whole_body_when_cut(tmp_path, monkeypatch):
+    import io
+    monkeypatch.setattr(feedback, "repo", lambda c=None: "acme/recall")
+    monkeypatch.setattr(feedback.cfg, "load", lambda: {})
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"title": "mail me@gmail.com", "body": "é" * 9000 + " me@gmail.com"})))
+    assert feedback.main(["feedback.py", "link"]) == 0
+    j = json.loads(out.getvalue())
+    t = urllib.parse.parse_qs(urllib.parse.urlparse(j["url"]).query)["title"][0]
+    assert "me@gmail.com" not in t and j["cut"] is True
+    assert j["body"].endswith("[removed]") and "me@gmail.com" not in j["body"]
+
+
+def test_scan_command_exit_codes(tmp_path):
+    d = tmp_path / "c.diff"
+    d.write_text("+++ b/x\n+print('hi')\n")
+    cmd = [sys.executable, os.path.join(ROOT, "pipeline", "feedback.py"), "scan", str(d)]
+    assert subprocess.run(cmd, capture_output=True).returncode == 0
+    d.write_text("+++ b/x\n+contact me at someone.sample@gmail.com\n")
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    assert r.returncode == 1 and "someone.sample@gmail.com" in r.stdout
+
+
+def test_build_script_parses_and_never_pushes_before_yes():
+    path = os.path.join(ROOT, "scripts", "build-feature.sh")
+    assert subprocess.run(["bash", "-n", path]).returncode == 0
+    s = open(path).read()
+    yes = s.index('ask_yes "Type yes to send it:"')
+    for sends in ("git push -q", "gh repo fork --remote", "gh pr create --repo", "commit -q -m"):
+        assert s.index(sends) > yes, sends
+
+
+def test_bug_write_up_uses_the_bug_prompt_and_never_the_logs():
+    run = _Run('{"title": "Brief missing", "body": "## What happened\\nNo brief."}')
+    got = feedback.write("no brief today", {}, claude="/bin/claude", run=run, kind="bug")
+    assert got["title"] == "Brief missing"
+    p = run.args[run.args.index("-p") + 1]
+    assert "bug report" in p and "## What happened" in p and "Library/Logs" not in p
+
+
+def test_bug_link_uses_the_bug_template(tmp_path):
+    u = feedback.link("Brief missing", "x", "acme/recall", {}, support=str(tmp_path), kind="bug")
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+    assert q["template"] == ["bug.md"] and q["labels"] == ["bug"]
+    assert feedback.link("t", "x", "acme/recall", {}, kind="other") == ""
+    assert os.path.exists(os.path.join(ROOT, ".github", "ISSUE_TEMPLATE", "bug.md"))
+    assert os.path.exists(os.path.join(ROOT, ".github", "ISSUE_TEMPLATE", "idea.md"))
+
+
+def test_collect_logs_copies_only_log_ends_and_call_pipeline_logs(tmp_path):
+    logs, rec, dest = tmp_path / "Logs", tmp_path / "rec", tmp_path / "out"
+    logs.mkdir(); rec.mkdir()
+    (logs / "app.log").write_text("".join(f"line {i}\n" for i in range(5000)))
+    (logs / "notes.txt").write_text("not a log")
+    for i, n in enumerate(["2026-01-0%d_1030_meet" % d for d in range(1, 8)]):
+        (rec / n).mkdir()
+        (rec / n / "pipeline.log").write_text(f"step {i}\n")
+        (rec / n / "transcript.md").write_text("Dana: private words")
+        os.utime(rec / n / "pipeline.log", (1000 + i, 1000 + i))
+    (rec / "_record-test").mkdir(); (rec / "_record-test" / "pipeline.log").write_text("x")
+    names = feedback.collect_logs(str(dest), {}, logs=str(logs), recordings=str(rec))
+    assert "app.log" in names and "notes.txt" not in names
+    calls = [n for n in names if n.startswith("call-")]
+    assert len(calls) == feedback.CALL_LOGS and "call-2026-01-07_1030_meet-pipeline.log" in calls
+    assert "call-2026-01-01_1030_meet-pipeline.log" not in calls
+    app = (dest / "app.log").read_text().splitlines()
+    assert len(app) == feedback.LOG_LINES and app[-1] == "line 4999"
+    assert oct(os.stat(dest).st_mode & 0o777) == "0o700"
+    assert not any("private words" in (dest / n).read_text() for n in names)
+
+
+def test_a_line_copied_from_the_logs_is_flagged(tmp_path):
+    (tmp_path / "app.log").write_text("2026-12-14T19:02:11.123+02:00 recording started for Weekly sync with Dana at Acme Corp\n")
+    text = "# fix\n+// seen: recording started for Weekly sync with Dana at Acme Corp\n+ordinary code line that is long enough to count here"
+    found = feedback.copied_from_logs(feedback.added_lines(text), str(tmp_path))
+    assert [k for k, _ in found] == ["a line from your logs"]
+    assert feedback.copied_from_logs("anything", None) == []
+    assert feedback.copied_from_logs("anything", str(tmp_path / "gone"))   # missing: flagged, never silently clean
+    (tmp_path / "u.log").write_text("--- 19:02:11 update: fetched release for Weekly sync with Dana at Acme\n")
+    assert feedback.copied_from_logs("x = \"update: fetched release for Weekly sync with Dana at Acme\"", str(tmp_path))
+
+
+def test_build_settings_let_the_ai_read_the_log_copies_only():
+    s = feedback.build_settings("/Users/x/CallRecorder-ideas/.logs-a")
+    assert s["permissions"]["additionalDirectories"] == ["/Users/x/CallRecorder-ideas/.logs-a"]
+    assert "Edit(//Users/x/CallRecorder-ideas/.logs-a/**)" in s["permissions"]["deny"]
+    assert s["sandbox"]["filesystem"]["denyWrite"] == ["/Users/x/CallRecorder-ideas/.logs-a"]
+    assert "additionalDirectories" not in feedback.build_settings()["permissions"]
+
+
+def test_build_script_deletes_the_log_copies():
+    s = open(os.path.join(ROOT, "scripts", "build-feature.sh")).read()
+    assert "trap 'rm -rf \"$LOGS\" \"$REF\"' EXIT" in s
+    assert 'feedback.py" scan "$DIFF" ${REF:+"$REF"}' in s

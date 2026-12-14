@@ -1,0 +1,379 @@
+{
+ "about": "A call's name before the analysis names it (pipeline/util.py call_name, CallTitle in Routing.swift): title, the app, the people known from the invite or contact card, and whether the title is a calendar event's. Read by test/test_call_name.py and the app's Swift tests; both must give `name`.",
+ "cases": [
+  {
+   "title": "Google Meet (abc-defg-hij)",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": false,
+   "name": "Google Meet call"
+  },
+  {
+   "title": "Meet - abc-defg-hij",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": false,
+   "name": "Google Meet call"
+  },
+  {
+   "title": "https://meet.google.com/abc-defg-hij",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": false,
+   "name": "Google Meet call"
+  },
+  {
+   "title": "Zoom Meeting ID: 123 4567 8901",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Zoom call"
+  },
+  {
+   "title": "https://app.zoom.us/wc/123456789/join",
+   "app": "Zoom (web)",
+   "people": [],
+   "isEvent": false,
+   "name": "Zoom call"
+  },
+  {
+   "title": "Slack huddle",
+   "app": "Slack huddle",
+   "people": [],
+   "isEvent": false,
+   "name": "Slack huddle"
+  },
+  {
+   "title": "Meet - Weekly sync",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": false,
+   "name": "Weekly sync"
+  },
+  {
+   "title": "Dana Levi | Microsoft Teams",
+   "app": "Microsoft Teams",
+   "people": [],
+   "isEvent": false,
+   "name": "Dana Levi"
+  },
+  {
+   "title": "Q4-2026 planning - Zoom",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Q4-2026 planning"
+  },
+  {
+   "title": "Dana Levi",
+   "app": "WhatsApp",
+   "people": [],
+   "isEvent": false,
+   "name": "Dana Levi"
+  },
+  {
+   "title": "פגישה עם דנה",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "פגישה עם דנה"
+  },
+  {
+   "title": "Meet - abc-defg-hij - Camera and microphone recording - Google Chrome - Alex (Work)",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": false,
+   "name": "Google Meet call"
+  },
+  {
+   "title": "Weekly sync - Audio playing - Google Chrome",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": false,
+   "name": "Weekly sync"
+  },
+  {
+   "title": "Planning 2026-12-09 10:00",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Planning 2026-12-09 10:00"
+  },
+  {
+   "title": "Standup 09.12.2026 14:30",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Standup 09.12.2026 14:30"
+  },
+  {
+   "title": "The two-year-old plan",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "The two-year-old plan"
+  },
+  {
+   "title": "Q4_2026_planning",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Q4_2026_planning"
+  },
+  {
+   "title": "Room 3f2a9c1e-7b4d-4e8a-9f1c-2d3e4f5a6b7c",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Room"
+  },
+  {
+   "title": "Zoom Meeting ID: 123 456 78",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Zoom call"
+  },
+  {
+   "title": "Planning 2026-12-09 3pm",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Planning 2026-12-09 3pm"
+  },
+  {
+   "title": "Meeting code review",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Meeting code review"
+  },
+  {
+   "title": "Teams meeting",
+   "app": "Teams (web)",
+   "people": [],
+   "isEvent": false,
+   "name": "Teams call"
+  },
+  {
+   "title": "Call with +972 50 123 4567",
+   "app": "WhatsApp",
+   "people": [],
+   "isEvent": false,
+   "name": "Call with"
+  },
+  {
+   "title": "Sync · Webex",
+   "app": "Webex",
+   "people": [],
+   "isEvent": false,
+   "name": "Sync"
+  },
+  {
+   "title": "Board review — Zoom Workplace",
+   "app": "Zoom Workplace",
+   "people": [],
+   "isEvent": false,
+   "name": "Board review"
+  },
+  {
+   "title": "Personal Meeting Room",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Zoom call"
+  },
+  {
+   "title": "Interview: Dana Levi (Product) | Microsoft Teams",
+   "app": "Microsoft Teams",
+   "people": [],
+   "isEvent": false,
+   "name": "Interview: Dana Levi (Product)"
+  },
+  {
+   "title": "abc-defg-hij",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "abc-defg-hij"
+  },
+  {
+   "title": "Token X9k2Lm4Pq8Rz7 sync",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Token sync"
+  },
+  {
+   "title": "",
+   "app": "",
+   "people": [],
+   "isEvent": false,
+   "name": ""
+  },
+  {
+   "title": "",
+   "app": "Manual recording",
+   "people": [],
+   "isEvent": false,
+   "name": ""
+  },
+  {
+   "title": "Riverside",
+   "app": "Riverside",
+   "people": [],
+   "isEvent": false,
+   "name": "Riverside call"
+  },
+  {
+   "title": "Discovery call",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Discovery call"
+  },
+  {
+   "title": "Zoom call",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Zoom call"
+  },
+  {
+   "title": "1:1",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": true,
+   "name": "1:1"
+  },
+  {
+   "title": "Arc - design review",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": true,
+   "name": "Arc - design review"
+  },
+  {
+   "title": "Order 1234567890 review",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": true,
+   "name": "Order 1234567890 review"
+  },
+  {
+   "title": "Sync https://meet.google.com/abc-defg-hij",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": true,
+   "name": "Sync"
+  },
+  {
+   "title": "Google Meet",
+   "app": "Google Meet",
+   "people": [],
+   "isEvent": true,
+   "name": "Google Meet call"
+  },
+  {
+   "title": "Call +972 50 123 4567 about the lease",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": true,
+   "name": "Call +972 50 123 4567 about the lease"
+  },
+  {
+   "title": "Meet - abc-defg-hij",
+   "app": "Google Meet",
+   "people": [
+    "Dana Levi",
+    "Tom Cohen"
+   ],
+   "isEvent": false,
+   "name": "Call with Dana Levi and Tom Cohen"
+  },
+  {
+   "title": "Google Meet (abc-defg-hij)",
+   "app": "Google Meet",
+   "people": [
+    "Dana Levi"
+   ],
+   "isEvent": false,
+   "name": "Call with Dana Levi"
+  },
+  {
+   "title": "",
+   "app": "Zoom",
+   "people": [
+    "Dana Levi",
+    "Tom Cohen",
+    "Noa Bar"
+   ],
+   "isEvent": false,
+   "name": "Call with Dana Levi, Tom Cohen and Noa Bar"
+  },
+  {
+   "title": "",
+   "app": "Zoom",
+   "people": [
+    "Dana Levi",
+    "Tom Cohen",
+    "Noa Bar",
+    "Yael Shani",
+    "Lee Kim"
+   ],
+   "isEvent": false,
+   "name": "Call with Dana Levi, Tom Cohen and 3 others"
+  },
+  {
+   "title": "",
+   "app": "WhatsApp",
+   "people": [
+    "+972 50 123 4567"
+   ],
+   "isEvent": false,
+   "name": "Call with +972 50 123 4567"
+  },
+  {
+   "title": "",
+   "app": "Zoom",
+   "people": [
+    "dana@example.com"
+   ],
+   "isEvent": false,
+   "name": "Zoom call"
+  },
+  {
+   "title": "",
+   "app": "Zoom",
+   "people": [
+    "dana levi",
+    "Dana Levi"
+   ],
+   "isEvent": false,
+   "name": "Call with dana levi"
+  },
+  {
+   "title": "Login",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Zoom call"
+  },
+  {
+   "title": "Login",
+   "app": "Zoom",
+   "people": [
+    "Dana Levi"
+   ],
+   "isEvent": false,
+   "name": "Call with Dana Levi"
+  },
+  {
+   "title": "Zoom Meeting",
+   "app": "Zoom",
+   "people": [],
+   "isEvent": false,
+   "name": "Zoom call"
+  }
+ ]
+}

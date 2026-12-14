@@ -1,0 +1,125 @@
+#!/bin/bash
+# Install Call Recorder with one line in Terminal (no git needed up front):
+#
+#   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ronnissimm/recall/main/install)"
+#
+# Run the same line again any time to reinstall from the latest release. Options for the installer go
+# after it, e.g.  /bin/bash -c "$(curl -fsSL …/install)" install --profile ~/Downloads/team-settings.json
+#
+# What it does, in order:
+#  1. Installs Apple's command line tools if they're missing (they hold git and Swift, which the build
+#     needs anyway) and waits for them, so a fresh Mac needs no second run.
+#  2. Clones the repo to ~/Documents/recall, or updates that clone if it's there already.
+#  3. Picks the newest release tag on main signed by a key in SIGNERS below, and checks it out. Nothing
+#     from the download runs before its signature checks out; with no signed release it stops.
+#  4. Runs that release's scripts/install.sh, which pins scripts/release-signers for automatic updates.
+# This file is the trust anchor for a first install: read it before you run it. SIGNERS must match
+# scripts/release-signers (test/updater/bootstrap.sh checks), and the check mirrors verify_release_tag
+# in scripts/updater-lib.sh, which can't be used here because nothing from the download is trusted yet.
+# Settings for forks and tests: CALLREC_REPO (repo URL), CALLREC_DIR (where the clone goes),
+# CALLREC_SIGNERS_FILE (an allowed-signers file to use instead of SIGNERS).
+# Everything is inside main(), so a download cut off halfway runs nothing.
+set -euo pipefail
+
+main() {
+  local SIGNERS REPO DIR TAG_RE have waited signers tag t c keygen
+  SIGNERS='release namespaces="git" ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFWpl6+iejo/kPSK21EBEYSA/5a/sOFGzVk2srksn9z0AX1QCI/6e5dWDgrhzhlERvnAVDWFxjGpBQy26geqlCg='
+  REPO="${CALLREC_REPO:-https://github.com/ronnissimm/recall.git}"
+  DIR="${CALLREC_DIR:-$HOME/Documents/recall}"
+  TAG_RE='^release/[0-9]{8}-[0-9]{4}-[0-9a-f]{7}$'
+
+  # 1. Apple's command line tools. /usr/bin/git on a Mac without them is only a stub that opens this
+  # same window, so ask for them first and wait instead of failing.
+  if [ "$(uname -s)" = Darwin ]; then
+    [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] \
+      || die "Call Recorder needs an Apple-silicon Mac (local Whisper runs on the M-series GPU)"
+    if ! tools_ok; then
+      xcode-select --install >/dev/null 2>&1 || true
+      say "Apple's command line tools are needed (they hold git and Swift). A window just opened: click Install."
+      say "Waiting for them to finish (this can take 10 minutes or more)…"
+      waited=0
+      until tools_ok; do
+        sleep 10; waited=$((waited + 10))
+        [ $((waited % 300)) != 0 ] || say "still waiting for the command line tools. No window? Run  xcode-select --install  in another Terminal window."
+        [ $waited -lt 3600 ] || die "the command line tools still aren't installed after an hour. Install them (xcode-select --install), then run this line again."
+      done
+      say "command line tools are in"
+    fi
+  fi
+  command -v git >/dev/null || die "git is missing (on a Mac: xcode-select --install), then run this line again"
+
+  # 2. The clone.
+  if [ -d "$DIR/.git" ]; then
+    have="$(git -C "$DIR" config --get remote.origin.url 2>/dev/null || true)"
+    [ "$(norm "$have")" = "$(norm "$REPO")" ] \
+      || die "$DIR is a clone of ${have:-another repo}, not $REPO. Move it away, or set CALLREC_DIR to another folder."
+    # (A clone an earlier run left unchecked-out, with no signed release then, has nothing to compare.)
+    [ -z "$(git -C "$DIR" ls-files 2>/dev/null | head -1)" ] || [ -z "$(git -C "$DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] \
+      || die "files in $DIR were changed by hand, so it won't install from there. Move the folder away and run this line again."
+    say "updating $DIR"
+    GIT_TERMINAL_PROMPT=0 git -C "$DIR" fetch -q --tags --force origin '+refs/heads/main:refs/remotes/origin/main' \
+      || die "could not reach $REPO"
+  elif [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
+    die "$DIR already exists and isn't a clone of Call Recorder. Move it away, or set CALLREC_DIR to another folder."
+  else
+    say "downloading Call Recorder to $DIR"
+    mkdir -p "$(dirname "$DIR")"
+    GIT_TERMINAL_PROMPT=0 git clone -q --no-checkout "$REPO" "$DIR" || die "could not download $REPO"
+  fi
+
+  # 3. The newest release tag on main that a pinned key signed (the updater, too, takes only releases
+  # on main). Same rules as verify_release_tag: an annotated tag whose own (signed) name is the ref's
+  # name and ends in its commit's short sha, whose last signature is an ssh one, checked with gpg and
+  # the user's git config switched off.
+  signers="$(mktemp "${TMPDIR:-/tmp}/callrec-signers.XXXXXX")"
+  if [ -n "${CALLREC_SIGNERS_FILE:-}" ]; then cat "$CALLREC_SIGNERS_FILE" > "$signers"; else printf '%s\n' "$SIGNERS" > "$signers"; fi
+  keygen=/usr/bin/ssh-keygen; [ -x "$keygen" ] || keygen="$(command -v ssh-keygen || echo "$keygen")"
+  tag=""
+  for t in $(git -C "$DIR" tag -l 'release/*' | sort -r); do
+    [[ "$t" =~ $TAG_RE ]] || continue
+    c="$(git -C "$DIR" rev-parse -q --verify "refs/tags/$t^{commit}" 2>/dev/null)" || continue
+    git -C "$DIR" merge-base --is-ancestor "$c" refs/remotes/origin/main 2>/dev/null || continue
+    if verified "$t" "$c"; then tag="$t"; break; fi
+  done
+  rm -f "$signers"
+  [ -n "$tag" ] || die "no signed release in $REPO yet, so nothing was installed"
+  say "latest signed release: $tag (signature checked)"
+  git -C "$DIR" -c advice.detachedHead=false checkout -q "refs/tags/$tag^{commit}" 2>/dev/null \
+    || die "could not switch $DIR to $tag. Move the folder away and run this line again."
+
+  # 4. The installer of that release. It asks questions (which AI to use, signing in); run as
+  # "curl … | bash" its stdin is the pipe, so it gets the terminal instead.
+  cd "$DIR"
+  if [ ! -t 0 ] && { : </dev/tty; } 2>/dev/null; then exec scripts/install.sh "$@" </dev/tty; fi
+  exec scripts/install.sh "$@"
+}
+
+say() { printf '• %s\n' "$*"; }
+die() { printf '✗ %s\n' "$*" >&2; exit 1; }
+tools_ok() { xcode-select -p >/dev/null 2>&1 && /usr/bin/xcrun -f git >/dev/null 2>&1; }
+# norm URL: owner/repo of a GitHub https or ssh URL, lower case (other URLs as given, lower case).
+norm() {
+  local u="$1"; u="${u%/}"; u="${u%.git}"
+  case "$u" in
+    git@github.com:*) u="https://github.com/${u#git@github.com:}" ;;
+    ssh://git@github.com/*) u="https://github.com/${u#ssh://git@github.com/}" ;;
+  esac
+  printf '%s\n' "$u" | tr '[:upper:]' '[:lower:]'
+}
+# verified TAG COMMIT (uses DIR, signers, keygen from main)
+verified() {
+  local tag="$1" c="$2" body last
+  [ "$(git -C "$DIR" cat-file -t "refs/tags/$tag" 2>/dev/null)" = tag ] || return 1
+  body="$(git -C "$DIR" cat-file tag "refs/tags/$tag" 2>/dev/null)" || return 1
+  [ "$(printf '%s\n' "$body" | sed -n '/^$/q;s/^tag //p')" = "$tag" ] || return 1
+  [ "${tag##*-}" = "${c:0:7}" ] || return 1
+  last="$(printf '%s\n' "$body" | grep -E '^-----BEGIN ' | tail -1)"
+  [ "$last" = "-----BEGIN SSH SIGNATURE-----" ] || return 1
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$DIR" \
+    -c gpg.format=ssh -c "gpg.ssh.program=$keygen" \
+    -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
+    -c "gpg.ssh.allowedSignersFile=$signers" \
+    verify-tag "refs/tags/$tag" >/dev/null 2>&1
+}
+
+main "$@"

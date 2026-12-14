@@ -1,0 +1,592 @@
+import AppKit
+import SwiftUI
+
+/// What a popup card shows. Every card the app puts in the top-right corner (Ready, Where should
+/// this call go?, Join, the brief, Explain and Summary, Record this call?) is one of these, drawn by
+/// one view (CardView) in one kind of window (PopupPanel), so they look and behave alike:
+///
+///   [icon] EYEBROW                         status  pin  ×
+///   Title, up to two lines
+///   when · how long · app
+///   [chip ▾] [chip ▾]            what it is and where it went, each a menu to change it
+///   “what was heard”
+///   Body text
+///   ⚠ notes
+///   footer, small
+///   ⋯  [Other]  [Main action]
+///   ───────────── countdown bar
+///
+/// Every piece but the eyebrow is optional. Long text wraps and is cut with "…" at a fixed number
+/// of lines; buttons that don't fit on one row go one under the other: nothing runs off the card.
+struct CardContent {
+    enum Kind {
+        case ready, ask, join, brief, explain, summary, record, info, problem
+
+        var symbol: String {
+            switch self {
+            case .ready: return "checkmark.circle.fill"
+            case .ask: return "questionmark.circle.fill"
+            case .join: return "video.fill"
+            case .brief: return "person.text.rectangle.fill"
+            case .explain: return "text.bubble.fill"
+            case .summary: return "list.bullet.rectangle.fill"
+            case .record: return "record.circle.fill"
+            case .info: return "info.circle.fill"
+            case .problem: return "exclamationmark.triangle.fill"
+            }
+        }
+        var tint: Color {
+            switch self {
+            case .ready: return .green
+            case .ask: return .orange
+            case .join: return .blue
+            case .brief: return .purple
+            case .explain, .summary: return .teal
+            case .record: return .red
+            case .info: return .gray
+            case .problem: return .yellow
+            }
+        }
+        var label: String {
+            switch self {
+            case .ready: return "Ready to review"
+            case .ask: return "Where should this call go?"
+            case .join: return "Meeting"
+            case .brief: return "Brief"
+            case .explain: return "Explain"
+            case .summary: return "Summary"
+            case .record: return "Record this call?"
+            case .info: return "Call Recorder"
+            case .problem: return "Call Recorder"
+            }
+        }
+    }
+
+    /// A small coloured label: what the call is (its type), where it went. With `menu`, clicking it
+    /// opens those actions (Change type…, Make private…), and it shows a ▾.
+    struct Chip {
+        var symbol: String
+        var text: String
+        var tint: Color
+        var menu: [CardAction] = []
+        var help: String = ""
+    }
+
+    /// One line with an icon under the body: a follow-up drafted, a destination that failed.
+    struct Note {
+        var symbol: String
+        var text: String
+        var tint: Color = .secondary
+    }
+
+    var kind: Kind
+    /// The small heading over the title; the kind's own label when nil.
+    var eyebrow: String? = nil
+    var title: String = ""
+    var subtitle: String = ""
+    var chips: [Chip] = []
+    /// What was heard (Explain): shown in quotes, in italics, the end of it when long.
+    var quote: String = ""
+    var body: String = ""
+    /// Body lines that start with a short "Label: " (the brief's "Last time (12 Nov): ", "Raise: ")
+    /// get the label in bold.
+    var labelled = false
+    /// Lines of the body shown at most (the rest is cut with "…"); 0: no limit.
+    var bodyLines = 0
+    var notes: [Note] = []
+    var footer: String = ""
+    /// Buttons, the first one the main one (drawn filled, on the right). Pressing one closes the card.
+    var actions: [CardAction] = []
+    /// More actions, in the ⋯ menu beside the buttons.
+    var more: [CardAction] = []
+}
+
+struct CardAction {
+    var title: String
+    var run: () -> Void
+}
+
+/// The card's state the view draws from; PopupPanel owns it and changes it.
+final class CardModel: ObservableObject {
+    @Published var content: CardContent
+    /// Seconds left before it closes by itself, of `total`; total 0: no countdown.
+    @Published var remaining = 0
+    @Published var total = 0
+    @Published var working = false
+    @Published var hovering = false
+    @Published var kept = false
+    var closable = true
+    var onClose: () -> Void = {}
+    var onKeep: () -> Void = {}
+    var onAction: (CardAction) -> Void = { _ in }
+
+    init(_ content: CardContent) { self.content = content }
+
+    var status: String {
+        // The countdown itself is the bar along the bottom edge; words only when it stops.
+        if working { return "Working…" }
+        if total > 0, hovering, !kept { return "Paused" }
+        return ""
+    }
+}
+
+struct CardView: View {
+    @ObservedObject var model: CardModel
+    static let padding: CGFloat = 14
+
+    var body: some View {
+        let c = model.content
+        VStack(alignment: .leading, spacing: 8) {
+            header(c)
+            if !c.title.isEmpty || !c.subtitle.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    if !c.title.isEmpty {
+                        Text(c.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(c.title)
+                    }
+                    if !c.subtitle.isEmpty {
+                        Text(c.subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            if !c.chips.isEmpty {
+                FlowLayout(spacing: 6) { ForEach(Array(c.chips.enumerated()), id: \.offset) { chip($0.element) } }
+            }
+            if !c.quote.isEmpty {
+                Text(Self.quoted(c.quote))
+                    .font(.system(size: 11.5).italic())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 8)
+                    .overlay(alignment: .leading) { Rectangle().fill(c.kind.tint.opacity(0.6)).frame(width: 2) }
+            }
+            if !c.body.isEmpty {
+                Text(c.labelled ? Self.labelled(c.body) : AttributedString(c.body))
+                    .font(.system(size: 12.5))
+                    .lineSpacing(2)
+                    .lineLimit(c.bodyLines > 0 ? c.bodyLines : nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            ForEach(Array(c.notes.enumerated()), id: \.offset) { _, n in
+                Label {
+                    Text(n.text).font(.system(size: 11.5)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: n.symbol).foregroundStyle(n.tint)
+                }
+                .labelStyle(NoteLabelStyle())
+            }
+            if !c.footer.isEmpty {
+                Text(c.footer).font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !c.actions.isEmpty || !c.more.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { Spacer(minLength: 0); buttons(c) }
+                    VStack(alignment: .trailing, spacing: 6) { buttons(c) }.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, Self.padding)
+        .padding(.top, 12)
+        .padding(.bottom, 13)
+        .frame(width: PopupPanel.width, alignment: .leading)
+        .overlay(alignment: .bottom) { countdownBar(c) }
+    }
+
+    private func header(_ c: CardContent) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: c.kind.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(c.kind.tint)
+            Text((c.eyebrow ?? c.kind.label).uppercased())
+                .font(.system(size: 10.5, weight: .semibold))
+                .kerning(0.4)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            if model.working {
+                ProgressView().controlSize(.mini)
+            }
+            let s = model.status
+            if !s.isEmpty {
+                Text(s).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1)
+            }
+            if model.total > 0 || model.kept {
+                iconButton(model.kept ? "pin.fill" : "pin", help: model.kept ? "Kept open until you close it" : "Keep open") { model.onKeep() }
+                    .disabled(model.kept)
+            }
+            if model.closable {
+                iconButton("xmark", help: "Close") { model.onClose() }
+            }
+        }
+    }
+
+    private func iconButton(_ symbol: String, help: String, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Color.primary.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private func chip(_ chip: CardContent.Chip) -> some View {
+        let label = HStack(spacing: 4) {
+            Image(systemName: chip.symbol).font(.system(size: 10, weight: .semibold))
+            Text(chip.text).font(.system(size: 11.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+            if !chip.menu.isEmpty {
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).opacity(0.7)
+            }
+        }
+        .foregroundStyle(chip.tint)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(chip.tint.opacity(0.16)))
+        .overlay(Capsule().strokeBorder(chip.tint.opacity(0.35), lineWidth: 0.5))
+        .frame(maxWidth: PopupPanel.width - 2 * Self.padding, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
+        .help(chip.help.isEmpty ? chip.text : chip.help)
+        return Group {
+            if chip.menu.isEmpty { label }
+            else {
+                Button { CardMenu.pop(chip.menu, then: model.onAction) } label: { label.contentShape(Capsule()) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder private func buttons(_ c: CardContent) -> some View {
+        if !c.more.isEmpty {
+            Button { CardMenu.pop(c.more, then: model.onAction) } label: {
+                Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).frame(width: 16, height: 16)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .help("More")
+        }
+        ForEach(Array(c.actions.enumerated().reversed()), id: \.offset) { i, a in
+            if i == 0 {
+                Button(a.title) { model.onAction(a) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(c.kind.tint)
+                    .controlSize(.regular)
+                    .lineLimit(1)
+            } else {
+                Button(a.title) { model.onAction(a) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder private func countdownBar(_ c: CardContent) -> some View {
+        if model.total > 0, !model.kept, !model.working {
+            GeometryReader { g in
+                Rectangle()
+                    .fill(c.kind.tint.opacity(model.hovering ? 0.35 : 0.7))
+                    .frame(width: g.size.width * CGFloat(max(0, model.remaining)) / CGFloat(max(1, model.total)))
+                    .animation(.linear(duration: 1), value: model.remaining)
+            }
+            .frame(height: 2)
+        }
+    }
+
+    /// The end of what was heard, about three lines' worth, in quotes.
+    nonisolated static func quoted(_ heard: String) -> String {
+        guard heard.count > 160 else { return "“\(heard)”" }
+        var tail = heard.suffix(160).drop { $0 != " " }.trimmingCharacters(in: .whitespaces)
+        if tail.isEmpty { tail = String(heard.suffix(160)) }   // no space to cut at (a language without them, a link)
+        return "“…\(tail)”"
+    }
+
+    /// "Label: text" lines with the label in bold (a label of up to 32 characters, without a full stop).
+    nonisolated static func labelled(_ text: String) -> AttributedString {
+        var out = AttributedString()
+        let lines = text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        for (i, line) in lines.enumerated() {
+            if i > 0 { out += AttributedString("\n") }
+            if let (head, rest) = label(of: line) {
+                var label = AttributedString(head)
+                label.font = .system(size: 12.5, weight: .semibold)
+                out += label
+                out += AttributedString(rest)
+            } else {
+                out += AttributedString(line)
+            }
+        }
+        return out
+    }
+
+    /// ("Raise: ", "the pilot.") for "Raise: the pilot."; nil when the line has no short label first.
+    nonisolated static func label(of line: String) -> (String, String)? {
+        guard let r = line.range(of: ": "), line.distance(from: line.startIndex, to: r.lowerBound) <= 32,
+              !line[..<r.lowerBound].contains(".") else { return nil }
+        return (String(line[..<r.upperBound]), String(line[r.upperBound...]))
+    }
+}
+
+private struct NoteLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            configuration.icon.font(.system(size: 11))
+            configuration.title
+        }
+    }
+}
+
+/// Chips side by side, onto the next line when they don't fit.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            let w = min(size.width, width)
+            if x > 0, x + w > width { y += row + spacing; x = 0; row = 0 }
+            x += w + spacing
+            row = max(row, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + row)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            let w = min(size.width, bounds.width)
+            if x > bounds.minX, x + w > bounds.maxX { y += row + spacing; x = bounds.minX; row = 0 }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: w, height: size.height))
+            x += w + spacing
+            row = max(row, size.height)
+        }
+    }
+}
+
+/// A plain menu at the pointer, for a chip's and the ⋯ button's actions.
+enum CardMenu {
+    private final class Target: NSObject {
+        let action: CardAction
+        let then: (CardAction) -> Void
+        init(_ a: CardAction, _ then: @escaping (CardAction) -> Void) { action = a; self.then = then }
+        @objc func fire() { then(action) }
+    }
+
+    static func pop(_ actions: [CardAction], then: @escaping (CardAction) -> Void) {
+        let menu = NSMenu()
+        var targets: [Target] = []
+        for a in actions {
+            let t = Target(a, then)
+            targets.append(t)
+            let item = NSMenuItem(title: a.title, action: #selector(Target.fire), keyEquivalent: "")
+            item.target = t
+            item.representedObject = t   // the menu keeps its target alive
+            menu.addItem(item)
+        }
+        // After the click is over, so the same mouse-up doesn't close it again.
+        RunLoop.main.perform(inModes: [.common]) {
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            _ = targets
+        }
+    }
+}
+
+/// A floating card in the top-right corner. It never takes focus from the call, shows over
+/// full-screen meetings and on every Space, stacks under the recording badge and earlier cards
+/// (newest on top), and closes itself after a countdown that pauses while the pointer is on it.
+/// macOS is asked to leave it out of screen sharing and screenshots; not every sharing app honours it.
+final class PopupPanel: NSPanel {
+    static var open: [PopupPanel] = []
+    static let width: CGFloat = 380
+
+    let model: CardModel
+    private let hosting: NSHostingView<CardView>
+    private var timer: Timer?
+    /// The pointer was on the card at some time (Keep open and the buttons need it there too).
+    private var touched = false
+    /// Run when the countdown closes the card and the owner never touched it: nobody may have seen it.
+    private var onUnseen: (() -> Void)?
+    /// Counts the answers asked for on this card: only the newest one is shown.
+    var job = 0
+    /// The helper working on the newest answer: stopped when the card closes or a press asks for a longer one.
+    var process: Process?
+    var isKept: Bool { model.kept }
+    var isShown: Bool { Self.open.contains { $0 === self } }
+    /// Waiting for an answer (no countdown running yet).
+    var isWorking: Bool { model.working }
+
+    /// `countdown`: seconds before it closes by itself; nil: it stays. `working` (default: no
+    /// countdown) shows a spinner: an answer is on its way. `closable: false` leaves out the ×, for a
+    /// card that must be answered with one of its buttons. `onUnseen`: run once if the card closes by
+    /// its countdown without the pointer ever on it.
+    @discardableResult
+    static func show(_ content: CardContent, countdown: Int?, working: Bool? = nil, closable: Bool = true,
+                     onUnseen: (() -> Void)? = nil) -> PopupPanel {
+        let p = PopupPanel(content, closable: closable)
+        p.onUnseen = onUnseen
+        p.update(content, countdown: countdown, working: working)
+        open.append(p)
+        p.orderFrontRegardless()
+        layout()
+        return p
+    }
+
+    private init(_ content: CardContent, closable: Bool) {
+        model = CardModel(content)
+        model.closable = closable
+        hosting = FirstClickHostingView(rootView: CardView(model: model))
+        super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 120),
+                   styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovableByWindowBackground = true
+        appearance = NSAppearance(named: .darkAqua)   // one look over any meeting, light or dark
+        sharingType = .none
+
+        let bg = HoverView()
+        bg.material = .hudWindow
+        bg.blendingMode = .behindWindow
+        bg.state = .active
+        bg.wantsLayer = true
+        bg.layer?.cornerRadius = 14
+        bg.layer?.cornerCurve = .continuous
+        bg.layer?.masksToBounds = true
+        bg.layer?.borderWidth = 0.5
+        bg.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        bg.onHover = { [weak self] inside in
+            guard let self else { return }
+            self.model.hovering = inside
+            if inside { self.touched = true }
+        }
+        contentView = bg
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        bg.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: bg.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: bg.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: bg.topAnchor),
+            hosting.bottomAnchor.constraint(equalTo: bg.bottomAnchor),
+        ])
+
+        model.onClose = { [weak self] in self?.dismiss() }
+        model.onKeep = { [weak self] in self?.keep() }
+        model.onAction = { [weak self] a in
+            self?.touched = true
+            self?.dismiss()
+            a.run()
+        }
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    /// Replace the card's content; a countdown (seconds) starts the timer, nil leaves it as it is
+    /// waiting (working, by default: a spinner shows).
+    func update(_ content: CardContent, countdown: Int?, working: Bool? = nil) {
+        model.content = content
+        model.working = working ?? (countdown == nil)
+        if let c = countdown, !model.kept {
+            model.total = c
+            model.remaining = c
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tickDown() }
+        } else if countdown == nil {
+            timer?.invalidate(); timer = nil   // working again (pressed again): no closing meanwhile
+            model.total = 0
+        }
+        fit()
+    }
+
+    /// As tall as the content (as wide as the card); again once SwiftUI has laid the new content out.
+    private func fit() {
+        let resize = { [weak self] in
+            guard let self else { return }
+            self.hosting.layoutSubtreeIfNeeded()
+            let h = max(56, ceil(self.hosting.fittingSize.height))
+            if abs(self.frame.height - h) > 0.5 {
+                self.setContentSize(NSSize(width: Self.width, height: h))
+                self.invalidateShadow()
+                Self.layout()
+            }
+        }
+        resize()
+        DispatchQueue.main.async(execute: resize)
+    }
+
+    private func tickDown() {
+        guard !model.hovering, !model.kept else { return }
+        model.remaining -= 1
+        if model.remaining <= 0 {
+            let unseen = touched ? nil : onUnseen
+            dismiss()
+            unseen?()
+        }
+    }
+
+    private func keep() {
+        model.kept = true
+        touched = true
+        timer?.invalidate(); timer = nil
+    }
+
+    @objc func dismiss() {
+        timer?.invalidate(); timer = nil
+        onUnseen = nil   // closed: by the owner, by the app, or by the countdown (which took it first)
+        process?.terminate(); process = nil
+        orderOut(nil)
+        Self.open.removeAll { $0 === self }
+        Self.layout()
+    }
+
+    /// Newest at the top-right, older ones below it, all under the recording badge when it shows.
+    /// A card that must be answered (no ×: Record this call?) goes first and is never pushed off the
+    /// screen; the others that don't fit wait off screen until there is room.
+    static func layout() {
+        guard let screen = NSScreen.main else { return }
+        let vf = screen.visibleFrame
+        RecordingBadge.place(on: screen)
+        var top = vf.maxY - 10 - RecordingBadge.reserved
+        let ordered = open.reversed().filter { !$0.model.closable } + open.reversed().filter { $0.model.closable }
+        for p in ordered {
+            let h = p.frame.height
+            if top - h < vf.minY, p.model.closable { p.orderOut(nil); continue }
+            p.setFrameOrigin(NSPoint(x: vf.maxX - width - 12, y: top - h))
+            if !p.isVisible { p.orderFrontRegardless() }
+            top -= h + 8
+        }
+    }
+}
+
+/// Buttons work on the first click, without making the card (or the app) active.
+private final class FirstClickHostingView: NSHostingView<CardView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class HoverView: NSVisualEffectView {
+    var onHover: ((Bool) -> Void)?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+}

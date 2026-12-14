@@ -1,0 +1,5 @@
+# Who may release updates: one line per key, in ssh "allowed signers" format.
+# The updater on each Mac installs only a commit that carries a release/* tag signed by one of
+# these keys. Each Mac pins its own copy of this file at install time; later changes here do NOT
+# reach installed Macs (so a stolen GitHub login cannot add a key). To change signers, reinstall.
+release namespaces="git" ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFWpl6+iejo/kPSK21EBEYSA/5a/sOFGzVk2srksn9z0AX1QCI/6e5dWDgrhzhlERvnAVDWFxjGpBQy26geqlCg=

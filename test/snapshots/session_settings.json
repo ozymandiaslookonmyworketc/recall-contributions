@@ -1,0 +1,228 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/call.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/result.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/waiting.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/ask.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/speakers.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/summary.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/feedback.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/notes.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/moments.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/followup.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/keyframes.json)",
+      "mcp__claude_ai_Notion__notion-fetch",
+      "mcp__claude_ai_Notion__notion-query-data-sources",
+      "mcp__claude_ai_Notion__notion-search",
+      "mcp__claude_ai_Notion__notion-create-pages",
+      "mcp__claude_ai_Notion__notion-update-page",
+      "mcp__claude_ai_Notion__notion-delete-pages",
+      "mcp__claude_ai_Notion__notion-create-file-upload",
+      "mcp__claude_ai_Google_Calendar__list_calendars",
+      "mcp__claude_ai_Google_Calendar__list_events",
+      "mcp__claude_ai_Google_Calendar__search_events",
+      "mcp__claude_ai_Google_Calendar__get_event",
+      "mcp__crm__search_people"
+    ],
+    "deny": [
+      "Bash",
+      "WebFetch",
+      "WebSearch",
+      "Task",
+      "Agent",
+      "NotebookEdit",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.*)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.*/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.claude/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Cc][Ll][Aa][Uu][Dd][Ee]/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.mcp.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Mm][Cc][Pp].[Jj][Ssſ][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/CLAUDE*.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Cc][Ll][Aa][Uu][Dd][Ee]*.[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/AGENTS*.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Aa][Gg][Ee][Nn][Tt][Ssſ]*.[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/CLAUDE*.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/[Cc][Ll][Aa][Uu][Dd][Ee]*.[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/AGENTS*.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/[Aa][Gg][Ee][Nn][Tt][Ssſ]*.[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/.claude/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/.[Cc][Ll][Aa][Uu][Dd][Ee]/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/.codex/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/.[Cc][Oo][Dd][Ee][Xx]/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/.mcp.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/**/.[Mm][Cc][Pp].[Jj][Ssſ][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*/*)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*/**/*)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/linkedin-matches.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Ll][Ii][Nn][KkK][Ee][Dd][Ii][Nn]-[Mm][Aa][Tt][Cc][Hh][Ee][Ssſ].[Jj][Ssſ][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.share-decision)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Ssſ][Hh][Aa][Rr][Ee]-[Dd][Ee][Cc][Ii][Ssſ][Ii][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.filed)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Ff][Ii][Ll][Ee][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.deferred)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Dd][Ee][Ff][Ee][Rr][Rr][Ee][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*.m4a)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*.[Mm]4[Aa])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*.mp4)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*.[Mm][Pp]4)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*.wav)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*.[Ww][Aa][Vv])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*.mov)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/*.[Mm][Oo][Vv])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/review.html)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Rr][Ee][Vv][Ii][Ee][Ww].[Hh][Tt][Mm][Ll])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.was-waiting)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Ww][Aa][Ssſ]-[Ww][Aa][Ii][Tt][Ii][Nn][Gg])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.claude_started)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Cc][Ll][Aa][Uu][Dd][Ee]_[Ssſ][Tt][Aa][Rr][Tt][Ee][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.transcribed)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Tt][Rr][Aa][Nn][Ssſ][Cc][Rr][Ii][Bb][Ee][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.audio)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Aa][Uu][Dd][Ii][Oo])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.frames)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Ff][Rr][Aa][Mm][Ee][Ssſ])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.recorded)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Rr][Ee][Cc][Oo][Rr][Dd][Ee][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.skipped)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Ssſ][KkK][Ii][Pp][Pp][Ee][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.asking)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Aa][Ssſ][KkK][Ii][Nn][Gg])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.auth-error)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Aa][Uu][Tt][Hh]-[Ee][Rr][Rr][Oo][Rr])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.needs-setup)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Nn][Ee][Ee][Dd][Ssſ]-[Ssſ][Ee][Tt][Uu][Pp])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.lock/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/.[Ll][Oo][Cc][KkK]/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/meta.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Mm][Ee][Tt][Aa].[Jj][Ssſ][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/transcript.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Tt][Rr][Aa][Nn][Ssſ][Cc][Rr][Ii][Pp][Tt].[Jj][Ssſ][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/transcript.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Tt][Rr][Aa][Nn][Ssſ][Cc][Rr][Ii][Pp][Tt].[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/audio_analysis.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Aa][Uu][Dd][Ii][Oo]_[Aa][Nn][Aa][Ll][Yy][Ssſ][Ii][Ssſ].[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/frames/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Ff][Rr][Aa][Mm][Ee][Ssſ]/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/explains.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Ee][Xx][Pp][Ll][Aa][Ii][Nn][Ssſ].[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/earlier.md)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Ee][Aa][Rr][Ll][Ii][Ee][Rr].[Mm][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/pipeline.log)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Pp][Ii][Pp][Ee][Ll][Ii][Nn][Ee].[Ll][Oo][Gg])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/claude_output.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Cc][Ll][Aa][Uu][Dd][Ee]_[Oo][Uu][Tt][Pp][Uu][Tt].[Jj][Ssſ][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/claude_session_id)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Cc][Ll][Aa][Uu][Dd][Ee]_[Ssſ][Ee][Ssſ][Ssſ][Ii][Oo][Nn]_[Ii][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/claude_sessions.txt)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Cc][Ll][Aa][Uu][Dd][Ee]_[Ssſ][Ee][Ssſ][Ssſ][Ii][Oo][Nn][Ssſ].[Tt][Xx][Tt])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Aa][Nn][Aa][Ll][Yy][Ssſ][Ii][Ssſ]/**)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis_output.json)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Aa][Nn][Aa][Ll][Yy][Ssſ][Ii][Ssſ]_[Oo][Uu][Tt][Pp][Uu][Tt].[Jj][Ssſ][Oo][Nn])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/analysis_session_id)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Aa][Nn][Aa][Ll][Yy][Ssſ][Ii][Ssſ]_[Ssſ][Ee][Ssſ][Ssſ][Ii][Oo][Nn]_[Ii][Dd])",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/usage.jsonl)",
+      "Edit(//Users/someone/Calls/2026-01-02_1030-meet/[Uu][Ssſ][Aa][Gg][Ee].[Jj][Ssſ][Oo][Nn][Ll])",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/.voices.json)",
+      "Read(//Users/someone/Calls/2026-01-02_1030-meet/.[Vv][Oo][Ii][Cc][Ee][Ssſ].[Jj][Ssſ][Oo][Nn])"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__claude_ai_Notion__notion-delete-pages",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/notion_guard.py",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Notion__notion-create-pages",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/notion_guard.py",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Notion__notion-update-page",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/notion_guard.py",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Notion__notion-create-file-upload",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/notion_guard.py",
+            "timeout": 90
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/session_wait.py",
+            "timeout": 300
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__claude_ai_Notion__notion-create-pages",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/notion_guard.py",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Notion__notion-fetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/notion_guard.py",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Notion__notion-delete-pages",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/notion_guard.py",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Notion__notion-create-file-upload",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/venv/bin/python /pipeline/notion_guard.py",
+            "timeout": 90
+          }
+        ]
+      }
+    ]
+  }
+}
