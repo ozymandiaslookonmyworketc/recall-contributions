@@ -528,6 +528,12 @@ extension AppController {
         if let d = s.representedObject as? URL { retry(dir: d) }
     }
     func retry(dir d: URL) {
+        // File now: the owner made room. Also for the later part a first part waits for (the hold
+        // is on that one): filing the first part files it first.
+        try? FileManager.default.removeItem(at: d.appendingPathComponent(".space-hold"))
+        if let part = CallParts.waitingFor(d) {
+            try? FileManager.default.removeItem(at: d.deletingLastPathComponent().appendingPathComponent(part).appendingPathComponent(".space-hold"))
+        }
         for n in 1...Processor.maxAttempts { try? FileManager.default.removeItem(at: d.appendingPathComponent(".failed-\(n)")) }
         for n in 1...Processor.maxWaits { try? FileManager.default.removeItem(at: d.appendingPathComponent(".waiting-\(n)")) }
         processor.enqueue(d)

@@ -90,7 +90,7 @@ final class Processor {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
         var waiting = 0
-        defer { if waiting > 0 { Log.write("filing is off (autoProcess): \(waiting) recorded call(s) wait to be filed by hand") } }
+        defer { if waiting > 0 { Log.write("\(waiting) recorded call(s) wait to be filed by hand (File now: filing is off, or the drive was nearly full)") } }
         for d in items.sorted(by: { $0.path < $1.path }) {
             let marks = CallMarkers(d)
             let has = marks.has
@@ -106,7 +106,8 @@ final class Processor {
             // A later part of a call joined its first part (.merged): filed with that one.
             // A short call kept only for a rejoin (.short): filed only with the part that joins it.
             guard has(".recorded"), !has(".skipped"), !has(".asking"), !has(".merged"), !has(".short") else { continue }
-            guard autoProcess else { waiting += 1; continue }
+            // Filing off, or stopped for want of space (.space-hold): filed by hand (File now).
+            guard autoProcess, !has(".space-hold") else { waiting += 1; continue }
             if marks.failures >= Self.maxAttempts { continue }
             Log.call(d, "resuming an unfinished call")
             enqueue(d)
@@ -169,6 +170,8 @@ final class Processor {
     private func run(_ dir: URL, deliveryOnly: Bool) -> Bool? {
         if Self.gone(dir) { Log.call(dir, "the call folder is gone; not filing it"); return false }
         if Self.away(dir) { lookAgainLater(dir); return false }
+        // Filed now by any way (File now, Change type, a part joining it): the low-space hold is over.
+        if !deliveryOnly { try? FileManager.default.removeItem(at: dir.appendingPathComponent(".space-hold")) }
         Log.call(dir, "filing: running the pipeline (its own log: pipeline.log in the call folder)")
         // process.sh writes its own log into the call folder; what it says before that (a folder
         // that is gone) comes back here.
@@ -203,7 +206,7 @@ final class Processor {
             // joins this one, which is then queued again.
             if let part = CallParts.waitingFor(dir) {
                 let p = dir.deletingLastPathComponent().appendingPathComponent(part, isDirectory: true)
-                if CallMarkers(p).has(".recorded"), CallParts.isComing(p, to: dir.lastPathComponent) {
+                if CallMarkers(p).has(".recorded"), !CallMarkers(p).has(".space-hold"), CallParts.isComing(p, to: dir.lastPathComponent) {
                     Log.call(dir, "its later part \(part) is recorded; filing that first")
                     enqueue(p)
                     return nil
