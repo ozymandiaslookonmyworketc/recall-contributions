@@ -383,7 +383,13 @@ if [ -n "$(planted)" ]; then
 fi
 if [ -L "$DIR/analysis" ] || { [ -e "$DIR/analysis" ] && [ ! -d "$DIR/analysis" ]; }; then rm -f "$DIR/analysis"; fi
 touch "$DIR/.claude_started"
-rm -f "$DIR/result.json" "$DIR/waiting.json" "$DIR/ask.json" "$DIR/.was-waiting" "$DIR/.other-mac.json"   # this attempt writes its own outcome
+rm -f "$DIR/result.json" "$DIR/waiting.json" "$DIR/ask.json" "$DIR/.was-waiting" "$DIR/.other-mac.json" "$DIR/personal.json"   # this attempt writes its own outcome
+# The owner asked to leave personal remarks out: the notes an earlier attempt kept hold them, so this
+# attempt's session must write them again (build_prompt.personal_left_out), never copied from analysis/.
+LEFT_OUT=0
+if [ "$(head -c 10 "$DIR/.personal-decision" 2>/dev/null)" = omit ]; then
+  LEFT_OUT=1; rm -f "$DIR/summary.md" "$DIR/notes.json" "$DIR/feedback.md" "$DIR/moments.json"
+fi
 rm -f "$DIR/call.json"   # the filing session writes it again (the guard reads it; the analysis session may not)
 # A link at a name the filing session writes (session_settings.FILING_WRITES; the four above are
 # gone already) would be followed to wherever it points: the recorder never makes one.
@@ -462,10 +468,24 @@ cat "$DIR/.claude_stderr"
 # is optional.) It is dropped too when the analysis session ended by itself (exit 0) without
 # finishing, as what the call says could make it do: then the filing session did the analysis's
 # part, but not the draft. (With one session for both, parallelFiling off, its draft stands.)
+# Always leave out (personalCheck "omit"): the session listed the remarks it left out (personal.json),
+# so the analysis session's notes, which still hold them, are never copied in either.
+if "$PY" -I -c 'import json,sys; v=json.load(open(sys.argv[1])); sys.exit(0 if isinstance(v,list) and any(isinstance(x,dict) and str(x.get("quote","")).strip() for x in v) else 1)' "$DIR/personal.json" 2>/dev/null; then
+  LEFT_OUT=1
+fi
+if [ "$LEFT_OUT" = 1 ] && [ -s "$DIR/result.json" ]; then
+  for f in summary.md notes.json feedback.md moments.json; do
+    if [ ! -e "$DIR/$f" ] && [ -e "$DIR/analysis/$f" ]; then
+      # Not written again without the remarks: never filed with the remarks, nor without notes.
+      echo "personal remarks were to be left out, but the session didn't write $f again"; exit "$EXIT_FAILED"
+    fi
+  done
+fi
 if [ -f "$DIR/analysis/done.json" ] && [ ! -L "$DIR/analysis" ]; then
   rm -f "$DIR/followup.json"
   for f in speakers.json summary.md feedback.md notes.json moments.json followup.json keyframes.json; do
     s="$DIR/analysis/$f"; t="$DIR/$f"
+    case "$LEFT_OUT:$f" in 1:summary.md|1:feedback.md|1:notes.json|1:moments.json) continue;; esac
     if [ -f "$s" ] && [ ! -L "$s" ] && [ ! -e "$t" ] && [ ! -L "$t" ]; then
       cp "$s" "$t.copying" && mv -f "$t.copying" "$t" && echo "copied analysis/$f"
     fi
@@ -520,7 +540,12 @@ if [ ! -s "$DIR/result.json" ] && [ -s "$DIR/waiting.json" ]; then
 fi
 # The owner decides where this one goes ("ask"): the app asks, then runs it again with the answer.
 if [ ! -s "$DIR/result.json" ] && [ -s "$DIR/ask.json" ]; then
-  if [ -e "$DIR/.share-decision" ] || "$PY" "$HERE/refile.py" answered "$DIR"; then
+  # A personal-remarks question (ask.json "personal") is new after a Team/Private or type answer:
+  # asked unless the owner answered that one already (.personal-decision).
+  # The same test as the app's (PersonalRemarks.list): a row with a quote.
+  if [ ! -e "$DIR/.personal-decision" ] && "$PY" -I -c 'import json,sys; v=json.load(open(sys.argv[1])).get("personal"); sys.exit(0 if isinstance(v,list) and any(isinstance(x,dict) and isinstance(x.get("quote"),str) and x["quote"].strip() for x in v) else 1)' "$DIR/ask.json" 2>/dev/null; then
+    :
+  elif [ -e "$DIR/.share-decision" ] || "$PY" "$HERE/refile.py" answered "$DIR"; then
     # The owner already answered: asking again is not an outcome (a failed try, retried).
     echo "asked again after the owner's answer: $(head -c 300 "$DIR/ask.json")"; rm -f "$DIR/ask.json"; exit "$EXIT_FAILED"
   fi

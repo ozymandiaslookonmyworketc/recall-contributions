@@ -79,6 +79,11 @@ WEBHOOK_INCLUDE = ("summary", "feedback")
 NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 STATE = ".delivered.json"
 PENDING = ".deliver-pending"
+# A destination with "when": "ask" gets a call only once the owner says so (Filing.swift's card):
+# deliver.py lists the ones waiting in SEND_ASK, the app writes the answers (name → true/false) in
+# SEND_ANSWERS. No answer in a day is "no".
+SEND_ASK = ".send-ask.json"
+SEND_ANSWERS = ".send-answers.json"
 EXIT_FAILED = 21
 TIMEOUT = 20
 RUN_LIMIT = 900   # s: one run of deliver.py, every destination together
@@ -105,6 +110,10 @@ def problem(name, v):
     inc = v.get("include")
     if inc is not None and not (isinstance(inc, list) and all(x in INCLUDE for x in inc)):
         return f"destinations.{name}.include must be a list of {', '.join(INCLUDE)}"
+    if v.get("when", "every") not in ("every", "ask"):
+        return f"destinations.{name}.when must be \"every\" (every call) or \"ask\" (ask every time)"
+    if "shared" in v and not isinstance(v["shared"], bool):
+        return f"destinations.{name}.shared must be true (others can read it) or false"
     if t == "folder":
         p = v.get("path")
         if not isinstance(p, str) or not p.strip():
@@ -422,9 +431,13 @@ def payload(c, d, include, event="call.filed", pictures=False):
     call = _json(d, "call.json")
     call = call if isinstance(call, dict) else {}
 
+    # What the session should have kept out of the notes, as a check: any line still quoting one goes.
+    gone = [" ".join(str(x.get("quote", "")).split()).casefold() for x in util.left_out_remarks(d, c)]
+    gone = [q for q in gone if len(q) >= 12]
+
     def items(k):
         v = n.get(k)
-        return [x for x in v if isinstance(x, dict)][:200] if isinstance(v, list) else []
+        return [x for x in v if isinstance(x, dict) and not quoting(x, gone)][:200] if isinstance(v, list) else []
 
     out = {
         "version": 1,
@@ -452,13 +465,13 @@ def payload(c, d, include, event="call.filed", pictures=False):
         "followups": items("followups"),
     }
     if "summary" in include:
-        out["summary_md"] = known_participants(_text(d, "summary.md"))
+        out["summary_md"] = without_quotes(known_participants(_text(d, "summary.md")), gone)
     if "feedback" in include and str(r.get("call_type") or "").strip().casefold() != "personal":
         # Personal calls get no coaching: none travels with one (an analysis that took it for a
         # work call, or a call changed to personal afterwards, can leave these files behind).
-        out["feedback_md"] = _text(d, "feedback.md")
+        out["feedback_md"] = without_quotes(_text(d, "feedback.md"), gone)
         mo = _json(d, "moments.json")
-        out["moments"] = [x for x in mo if isinstance(x, dict)][:200] if isinstance(mo, list) else []
+        out["moments"] = [x for x in mo if isinstance(x, dict) and not quoting(x, gone)][:200] if isinstance(mo, list) else []
     shots = screens(c, d, include)
     if shots:
         import base64
@@ -474,13 +487,71 @@ def payload(c, d, include, event="call.filed", pictures=False):
             out["screens"].append(row)
     if "transcript" in include:
         # From the labelled file: once name-transcript has run, transcript.md holds names already.
-        out["transcript_md"] = mark_screens(named_transcript(_text(d, os.path.basename(util.labelled_transcript(d))),
-                                                             speaker_names(d)),
-                                            out.get("screens", []))
+        kept = leave_out(named_transcript(_text(d, os.path.basename(util.labelled_transcript(d))), speaker_names(d)),
+                         util.left_out_remarks(d, c))
+        if kept is None:
+            print("a personal remark left out couldn't be found in the transcript: it isn't sent", file=sys.stderr)
+        else:
+            out["transcript_md"] = mark_screens(kept, out.get("screens", []))
     return out
 
 
 TURN_TIME = re.compile(r"^\[(\d+):(\d+)(?::(\d+))?\] ")
+
+
+def quoting(item, quotes):
+    """A notes item (a dict of texts) that still quotes a remark left out."""
+    return bool(quotes) and any(q in " ".join(str(v).split()).casefold() for v in item.values() if isinstance(v, str) for q in quotes)
+
+
+def without_quotes(text, quotes):
+    """`text` without the lines that still quote a remark left out (util.left_out_remarks)."""
+    if not quotes or not text:
+        return text
+    return "\n".join(l for l in text.split("\n") if not any(q in " ".join(l.split()).casefold() for q in quotes))
+
+
+def _plain(t):
+    """Letters and digits only, lower case: a quote the model tidied still matches."""
+    return re.sub(r"[\W_]+", "", t.casefold())
+
+
+def _secs(t):
+    p = [int(x) for x in t.split(":")]
+    return p[0] * 3600 + p[1] * 60 + p[2] if len(p) == 3 else p[0] * 60 + p[1]
+
+
+def leave_out(text, remarks):
+    """The transcript with the words of each remark's turn replaced by "[left out]" (`remarks`: the
+    ones the owner left out, util.left_out_remarks; "t" "12:03", "quote"). The turn within half a
+    minute of its time that holds the quote's first words; else the turn its time falls in. The
+    speaker and time stay."""
+    if not remarks or not text:
+        return text
+    lines = text.split("\n")
+    starts = []   # (seconds, line index) of each turn
+    for i, line in enumerate(lines):
+        m = TURN_TIME.match(line)
+        if m:
+            starts.append((_secs(line[1:m.end() - 2]), i))
+    hit = set()
+    for x in remarks:
+        t = x.get("t") if isinstance(x.get("t"), str) else ""
+        s = _secs(t.strip()) if re.fullmatch(r"\d{1,3}:\d{2}(:\d{2})?", t.strip()) else None
+        words = _plain(" ".join(str(x.get("quote", "")).split()[:5]))
+        turns = [i for _, i in starts if words and words in _plain(lines[i])]
+        near = [i for at, i in starts if i in turns and (s is None or abs(at - s) <= 30)]
+        if near or turns:
+            hit.update(near or turns[:1])
+        elif s is not None and [i for at, i in starts if at <= s]:
+            hit.add([i for at, i in starts if at <= s][-1])
+        else:
+            return None   # can't be placed: no transcript goes, rather than one that may hold it
+    for i in hit:
+        line = lines[i]
+        m = TURN.match(line) or TURN_TIME.match(line)
+        lines[i] = line[:m.end()] + "[left out]"
+    return "\n".join(lines)
 
 
 def mark_screens(text, shots):
@@ -1909,6 +1980,7 @@ def deliver(c, d, again=False):
     if os.path.exists(os.path.join(d, UNROLL_PENDING)):
         p = _json(d, UNROLL_PENDING)
         blocked = _unroll_pending(c, d, p if isinstance(p, dict) else {})
+    util.keep_omitted(c, d)
     got = due(c, d)
     state = _json(d, STATE)
     state = state if isinstance(state, dict) else {}
@@ -1918,6 +1990,8 @@ def deliver(c, d, again=False):
             util.atomic_write_json(os.path.join(d, STATE), {k: v for k, v in state.items()
                                                             if isinstance(v, dict) and v.get("ok") is True},
                                    indent=1, ensure_ascii=False)
+        if os.path.exists(os.path.join(d, SEND_ASK)):
+            os.remove(os.path.join(d, SEND_ASK))   # nothing goes anywhere now: nothing to ask
         if blocked:
             open(pend, "w").close()   # tried again later, like a failed delivery
             return False
@@ -1930,10 +2004,21 @@ def deliver(c, d, again=False):
     # Marked first: if anything below crashes, the app still knows a delivery is owed.
     open(pend, "w").close()
     ok = not blocked   # a removal still owed, even for a place it no longer goes to: tried again later
+    answers = util.read_json(os.path.join(d, SEND_ANSWERS), {}, dict)
+    asking = []
     for name, v in dests.items():
         before = state.get(name) if isinstance(state.get(name), dict) else {}
         if before.get("ok") is True:
             continue
+        if v.get("shared") is True and util.personal_decision(d) == "private":
+            state.pop(name, None)   # the owner kept this call from where others read it
+            continue
+        if v.get("when") == "ask":
+            if answers.get(name) is not True:
+                if answers.get(name) is not False:
+                    asking.append(name)   # not owed until answered: neither sent nor a failure
+                state.pop(name, None)   # no old failure shown for it
+                continue
         if before.get("final") is True and not again and before.get("settings") == _mark(name, v):
             continue   # refused for good with these same settings: still shown as failed, not tried again
         now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
@@ -1959,9 +2044,27 @@ def deliver(c, d, again=False):
             print(f"could not deliver to {name} ({v['type']}): {e}", file=sys.stderr)
         util.atomic_write_json(os.path.join(d, STATE), state, indent=1, ensure_ascii=False)
     util.atomic_write_json(os.path.join(d, STATE), state, indent=1, ensure_ascii=False)
+    if asking:
+        # Rewritten only when it changes: its time is when the day without an answer started.
+        if util.read_json(os.path.join(d, SEND_ASK), None, list) != asking:
+            util.atomic_write_json(os.path.join(d, SEND_ASK), asking, mode=0o600)
+        print("waiting for the owner's answer for " + ", ".join(asking))
+    elif os.path.exists(os.path.join(d, SEND_ASK)):
+        os.remove(os.path.join(d, SEND_ASK))
     if ok:
         os.remove(pend)
     return ok
+
+
+def asks_for(c, d, t):
+    """The destinations that ask every time where a call of type `t` goes (for the card the app shows
+    before filing, when it asks about personal remarks too)."""
+    import build_prompt
+    route = build_prompt.routing(c, d, hold=False)
+    names = _by_type(route["dest"], t) if isinstance(t, str) else None
+    if names is None:
+        names = route["dest_default"]
+    return [n for n in names if n in route["destinations"] and route["destinations"][n].get("when") == "ask"]
 
 
 if __name__ == "__main__":
@@ -1971,6 +2074,9 @@ if __name__ == "__main__":
         for x in probs:
             print(x)
         sys.exit(1 if probs else 0)
+    if len(sys.argv) == 4 and sys.argv[1] == "asks" and os.path.isdir(sys.argv[2]):
+        print(json.dumps(asks_for(cfg.load(), os.path.abspath(sys.argv[2]), sys.argv[3])))
+        sys.exit(0)
     if len(sys.argv) == 2 and sys.argv[1] == "owed":
         sys.exit(0 if configured(cfg.load()) else 1)
     if len(sys.argv) == 3 and sys.argv[1] == "name-transcript" and os.path.isdir(sys.argv[2]):

@@ -2094,3 +2094,80 @@ def test_a_removal_that_keeps_failing_is_given_up(tmp_path, call, write_config, 
     assert deliver.deliver(c, call)   # the last try: given up, said, and the call is no longer retried
     assert not os.path.exists(os.path.join(call, deliver.UNROLL_PENDING))
     assert "gave up" in capsys.readouterr().err
+
+
+def test_left_out_remarks_leave_the_transcript(tmp_path):
+    import deliver
+    import util
+    d = str(tmp_path)
+    text = "[00:01] **Alex:** hi\n[12:00] **Alex:** so: my back hurts\n[1:02:03] **Dana:** ok"
+    assert deliver.leave_out(text, set()) == text
+    with open(os.path.join(d, util.PERSONAL_REMARKS), "w") as f:
+        json.dump([{"t": "12:03", "quote": "my back hurts"}, {"t": "../x", "quote": "y"}], f)
+    assert util.left_out_times(d) == set()   # no "omit" answer: nothing is left out
+    with open(os.path.join(d, util.PERSONAL_DECISION), "w") as f:
+        f.write("omit\n")
+    assert util.left_out_times(d) == {"12:03"}
+    # Said in the turn that started at 12:00 (its words found there); the speaker and time stay.
+    assert deliver.leave_out(text, util.left_out_remarks(d)) == "[00:01] **Alex:** hi\n[12:00] **Alex:** [left out]\n[1:02:03] **Dana:** ok"
+    # No words to find: the turn its time falls in.
+    assert deliver.leave_out(text, [{"t": "62:03", "quote": "zzz"}]) == "[00:01] **Alex:** hi\n[12:00] **Alex:** so: my back hurts\n[1:02:03] **Dana:** [left out]"
+    # A time a little early: the words decide, not the turn before.
+    assert deliver.leave_out(text, [{"t": "11:59", "quote": "my back hurts"}]).endswith("**Alex:** [left out]\n[1:02:03] **Dana:** ok")
+
+
+def test_ask_every_time_waits_for_the_answer(tmp_path, call, write_config):
+    import deliver
+    c = write_config(conf(tmp_path, sharing={"internal": ["a", "b"]}, destinations={
+        "a": {"type": "folder", "path": str(tmp_path / "A")},
+        "b": {"type": "folder", "path": str(tmp_path / "B"), "when": "ask"}}))
+    assert deliver.deliver(c, call)
+    assert os.listdir(tmp_path / "A") and not (tmp_path / "B").exists()
+    assert json.load(open(os.path.join(call, deliver.SEND_ASK))) == ["b"]
+    assert deliver.asks_for(c, call, "internal") == ["b"]
+    with open(os.path.join(call, deliver.SEND_ANSWERS), "w") as f:
+        json.dump({"b": True}, f)
+    assert deliver.deliver(c, call)
+    assert os.listdir(tmp_path / "B") and not os.path.exists(os.path.join(call, deliver.SEND_ASK))
+
+
+def test_ask_every_time_no_is_not_sent(tmp_path, call, write_config):
+    import deliver
+    c = write_config(conf(tmp_path, sharing={"internal": ["b"]}, destinations={
+        "b": {"type": "folder", "path": str(tmp_path / "B"), "when": "ask"}}))
+    with open(os.path.join(call, deliver.SEND_ANSWERS), "w") as f:
+        json.dump({"b": False}, f)
+    assert deliver.deliver(c, call)
+    assert not (tmp_path / "B").exists() and not os.path.exists(os.path.join(call, deliver.SEND_ASK))
+    assert deliver.problem("x", {"type": "folder", "path": "/a", "when": "never"})
+    assert deliver.problem("x", {"type": "folder", "path": "/a", "shared": "yes"})
+
+
+def test_keep_private_holds_back_places_others_read(tmp_path, call, write_config):
+    import deliver
+    import util
+    c = write_config(conf(tmp_path, sharing={"internal": ["mine", "crm"]}, destinations={
+        "mine": {"type": "folder", "path": str(tmp_path / "M")},
+        "crm": {"type": "folder", "path": str(tmp_path / "C"), "shared": True}}))
+    with open(os.path.join(call, util.PERSONAL_DECISION), "w") as f:
+        f.write("private")
+    assert deliver.deliver(c, call)
+    assert os.listdir(tmp_path / "M") and not (tmp_path / "C").exists()
+
+
+def test_no_place_left_clears_the_question(tmp_path, call, write_config):
+    import deliver
+    c = write_config(conf(tmp_path, sharing={"internal": "private"}))
+    with open(os.path.join(call, deliver.SEND_ASK), "w") as f:
+        json.dump(["gone"], f)
+    assert deliver.deliver(c, call) and not os.path.exists(os.path.join(call, deliver.SEND_ASK))
+
+
+def test_always_leave_out_is_kept_as_the_answer(tmp_path, call, write_config):
+    import util
+    with open(os.path.join(call, "personal.json"), "w") as f:
+        json.dump([{"t": "00:05", "quote": "my back hurts badly"}], f)
+    util.keep_omitted({"personalCheck": "ask"}, call)
+    assert not util.personal_decision(call)
+    util.keep_omitted({"personalCheck": "omit"}, call)
+    assert util.personal_decision(call) == "omit" and util.left_out_remarks(call)[0]["quote"] == "my back hurts badly"

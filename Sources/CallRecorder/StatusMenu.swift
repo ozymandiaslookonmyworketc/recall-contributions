@@ -238,11 +238,25 @@ extension AppController {
                 let it = NSMenuItem(title: "? File to the team: \(a.title)", action: nil, keyEquivalent: "")
                 let sub = NSMenu()
                 if !a.line.isEmpty { let l = NSMenuItem(title: a.line, action: nil, keyEquivalent: ""); l.isEnabled = false; sub.addItem(l) }
-                for (t, c) in [("File to team", "shared"), ("Keep private", "private")] {
+                let personal = PersonalRemarks.list(d)
+                let choices = personal.isEmpty ? [("File to team", "shared"), ("Keep private", "private")]
+                    : [("Leave the personal remarks out and share", "omit"), ("Share as is", "shared"), ("Keep private", "private")]
+                for (t, c) in choices {
                     let x = item(t, #selector(shareChosen(_:))); x.representedObject = (d, c); sub.addItem(x)
                 }
                 it.submenu = sub
                 m.addItem(it)
+            }
+        }
+        let fm = FileManager.default
+        let sends = ((try? fm.contentsOfDirectory(at: config.recordingsURL, includingPropertiesForKeys: nil)) ?? [])
+            .filter { fm.fileExists(atPath: $0.appendingPathComponent(".send-ask.json").path) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        if !sends.isEmpty {
+            m.addItem(.separator())
+            for d in sends.prefix(5) {
+                let x = item("? Send this call: \(Self.callName(d))…", #selector(sendAskClicked(_:)))
+                x.representedObject = d
+                m.addItem(x)
             }
         }
         if !Config.problem.isEmpty { m.addItem(item("⚠︎ " + Config.problem + "…", #selector(openConfig))) }

@@ -57,6 +57,10 @@ def labelled_transcript(d):
 # transcript.md), and survive a filing again, which writes speakers.json anew. A name equal to its
 # label means "no name": the label stays even where a session named the voice.
 SPEAKER_FIXES = ".speaker-names.json"
+# The owner's answer to the personal-remarks question (Filing.swift): "omit" or "keep", and the
+# remarks the filing session found (its ask.json "personal", model output: data only).
+PERSONAL_DECISION = ".personal-decision"
+PERSONAL_REMARKS = ".personal-remarks.json"
 
 
 def speaker_fixes(d):
@@ -232,3 +236,48 @@ def meta_title(meta, default="Call"):
             people.append(p["name"])
     app = meta.get("app") if isinstance(meta.get("app"), str) else ""
     return call_name(title, app, people) or default
+
+
+def personal_decision(d):
+    """The owner's answer to the personal-remarks question: "omit" (leave them out), "keep" (share as
+    is), "private" (keep the call from where others read it) or ""."""
+    try:
+        with open(os.path.join(d, PERSONAL_DECISION), encoding="utf-8") as f:
+            v = f.read(20).strip()
+    except OSError:
+        return ""
+    return v if v in ("omit", "keep", "private") else ""
+
+
+def left_out_remarks(d, c=None):
+    """The remarks left out: the ones the owner asked to leave out (the answer "omit"), or, with
+    personalCheck "omit" (settings `c`), the ones the filing session found and left out itself
+    (personal.json)."""
+    if personal_decision(d) == "omit":
+        v = read_json(os.path.join(d, PERSONAL_REMARKS), [], list)
+    elif isinstance(c, dict) and c.get("personalCheck") == "omit":
+        v = read_json(os.path.join(d, "personal.json"), [], list)
+    else:
+        return []
+    return [x for x in v if isinstance(x, dict) and isinstance(x.get("quote"), str)][:8]
+
+
+def keep_omitted(c, d):
+    """With personalCheck "omit", the remarks the filing session found (personal.json) are kept as
+    the owner's answer, so a later delivery leaves them out whatever the setting is by then."""
+    if not isinstance(c, dict) or c.get("personalCheck") != "omit" or personal_decision(d):
+        return
+    v = [x for x in read_json(os.path.join(d, "personal.json"), [], list) if isinstance(x, dict) and isinstance(x.get("quote"), str)][:8]
+    if v:
+        atomic_write_json(os.path.join(d, PERSONAL_REMARKS), v, mode=0o600)
+        atomic_write_bytes(os.path.join(d, PERSONAL_DECISION), b"omit", 0o600)
+
+
+def left_out_times(d, c=None):
+    """The transcript times ("12:03") of the remarks left out."""
+    out = set()
+    for x in left_out_remarks(d, c):
+        t = x.get("t")
+        if isinstance(t, str) and re.fullmatch(r"\d{1,3}:\d{2}(:\d{2})?", t.strip()):
+            out.add(t.strip())
+    return out

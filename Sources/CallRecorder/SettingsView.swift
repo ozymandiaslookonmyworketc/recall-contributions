@@ -665,6 +665,7 @@ struct AfterCallSettings: View {
                             title: "Where notes go, and follow-ups",
                             note: "The places each call's notes are filed, and the follow-up email drafted after a call.")
             DestinationContentCard(model: model)
+            PersonalCheckCard()
             Card {
                 SettingRow(title: "Remember earlier calls",
                            detail: model.switchNote["remember-earlier"]

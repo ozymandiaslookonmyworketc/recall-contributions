@@ -328,6 +328,10 @@ def check(c):
     ct = c.get("localCloudTasks")
     if ct is not None and not (isinstance(ct, list) and all(t in ("analysis", "filing", "refile", "explain", "summarize") for t in ct)):
         out.append("localCloudTasks must be a list of tasks (analysis, filing, refile, explain, summarize) sent to OpenAI")
+    if "personalCheck" in c and c["personalCheck"] not in (True, False, "ask", "omit"):
+        out.append('personalCheck must be "ask" (the default), "omit" (always leave them out) or false (off)')
+    if "personalTopics" in c and not (isinstance(c["personalTopics"], str) and len(c["personalTopics"]) <= 400):
+        out.append("personalTopics must be a short text (what counts as personal; empty for the default)")
     if isinstance(c.get("localModel"), str) and c["localModel"].strip() and _provider(c) != "openai":
         out.append("localModel runs through Codex: set aiProvider to \"openai\" (Codex) to use it")
     if "aiProvider" in c and c["aiProvider"] not in ("claude", "openai"):

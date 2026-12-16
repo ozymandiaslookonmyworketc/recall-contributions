@@ -132,6 +132,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var lastAskSweep = Date.distantPast
     /// The "Where should this call go?" card of each call waiting for an answer (by folder path).
     var askCards: [String: PopupPanel] = [:]
+    /// "Send this call?" cards (places that ask every time), and when one was last put up after a restart.
+    var sendCards: [String: PopupPanel] = [:]
+    var lastSendAsked: [String: Date] = [:]
     /// Counts the notices posted or taken back under each id: a later step (the Ready card closing
     /// unseen) posts its notice again only if nothing else has taken its place since.
     var noteSerials: [String: Int] = [:]
@@ -260,9 +263,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         let toTeam = UNNotificationAction(identifier: "share-shared", title: "File to team", options: [])
         let mine = UNNotificationAction(identifier: "share-private", title: "Keep private", options: [])
         let unshare = UNNotificationAction(identifier: "refile-private", title: "Make private", options: [])
+        let leaveOut = UNNotificationAction(identifier: "share-omit", title: "Leave them out and share", options: [])
+        let asIs = UNNotificationAction(identifier: "share-shared", title: "Share as is", options: [])
         UNUserNotificationCenter.current().setNotificationCategories(
             [UNNotificationCategory(identifier: "recording", actions: [explain, summarize], intentIdentifiers: [], options: []),
              UNNotificationCategory(identifier: "share", actions: [toTeam, mine], intentIdentifiers: [], options: []),
+             UNNotificationCategory(identifier: "send", actions: [], intentIdentifiers: [], options: []),
+             UNNotificationCategory(identifier: "share-personal", actions: [leaveOut, asIs, mine], intentIdentifiers: [], options: []),
              UNNotificationCategory(identifier: "filed-team", actions: [unshare], intentIdentifiers: [], options: [])])
         // Calls that were waiting on an answer when the app last stopped.
         for d in askingCalls() { askWhere(d, remind: false) }
