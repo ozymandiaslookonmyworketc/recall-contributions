@@ -1053,3 +1053,137 @@ def test_lookup_names_on_the_card():
                                "mcp__claude_ai_Cal_com__list_contacts", "mcp__crm__search_people"]) == ["archive", "Cal com", "crm"]
     assert brief.lookup_names(["mcp__codex_apps_notes_app__get", "mcp__claude_ai_HubSpot__a", "mcp__hubspot__b"]) == ["HubSpot", "notes app"]
     assert brief.lookup_names([f"mcp__s{i}__get" for i in range(8)])[-1] == "+2 more"
+
+
+def test_sections_stay_only_with_a_line_under_them_and_points_are_checked_like_raise():
+    text = ("Dana Levi, VP Sales at Acme; first call.\n## About\nCompany: Acme makes billing software; raised $20M (Mar 2026).\n"
+            "Met: not found\n## Where things stand\nDeal: not found\nOpen, you: none\n### To raise **\n"
+            "- Ask about their role at the company.\n- How the EU launch in November went.\n- n/a\nSources: [x](https://a.example)")
+    assert brief.drop_filler(text, ["Dana Levi"]).splitlines() == [
+        "Dana Levi, VP Sales at Acme; first call.", "## About", "Company: Acme makes billing software; raised $20M (Mar 2026).",
+        "## To raise", "- How the EU launch in November went."]
+    # The old shape (labels only) is unchanged.
+    assert brief.drop_filler("Sam Lee, CTO.\nRaise: n/a\nLast time (2 Dec): pricing.") == "Sam Lee, CTO.\nLast time (2 Dec): pricing."
+
+
+def test_tool_report_names_counts_and_sizes_never_what_came_back():
+    lines = [
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "1", "name": "mcp__claude_ai_Notion__notion-search", "input": {"query": "Sam"}},
+            {"type": "tool_use", "id": "2", "name": "WebSearch", "input": {"query": "Sam Lee"}}]}},
+        {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "1", "content": [{"type": "text", "text": "secret " * 300}]},
+            {"type": "tool_result", "tool_use_id": "2", "content": "Blocked: not allowed", "is_error": True}]}},
+        {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "3", "name": "mcp__crm__find", "input": {}}]}},
+        {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "3", "content": ""}]}},
+        {"type": "result", "subtype": "success", "result": "ok", "is_error": False}]
+    out = "\n".join(json.dumps(x) for x in lines)
+    r = brief.tool_report(out)
+    assert "Notion/notion-search ×1 (2.1k chars)" in r and "WebSearch ×1 (1 failed or refused)" in r
+    assert "crm/find ×1 (nothing back)" in r and "secret" not in r
+    assert brief.tool_report("") == ""
+    assert json.loads(brief.last_result("noise\n" + out))["result"] == "ok"
+
+
+def test_companies_counts_each_company_once():
+    people = [{"name": "A B", "email": "a@acme.com", "company": "Acme"}, {"name": "C D", "email": "c@acme.com", "company": "acme"},
+              {"name": "E F", "email": "e@gmail.com"}, {"name": "G H", "email": "g@globex.example"}]
+    assert brief.companies(people) == 2
+    assert brief.companies([{"name": "E F", "email": "e@gmail.com"}]) == 0
+
+
+def test_the_brief_asks_for_sections_company_news_and_why_now():
+    c = {"briefEmail": True, "webLookup": True}
+    b = brief.build({"title": "Intro", "attendees": [{"name": "Sam Park", "email": "sam@theirs.com"}]}, c, "Dana", calls=[])
+    for words in ('"## About"', '"Why now: "', '"## To raise"', "funding", "why this meeting was set"):
+        assert words in b["system"] + b["research"]["system"] + b["web_system"], words
+
+
+def test_a_hash_that_is_not_a_heading_stays():
+    assert brief.drop_filler("Sam Lee, CTO.\n#1 on G2 for billing (Nov 2026).") == "Sam Lee, CTO.\n#1 on G2 for billing (Nov 2026)."
+
+
+def test_planned_searches_pass_the_guard_and_cover_the_company(tmp_path):
+    import search_guard
+    people = [{"name": "Sam Park", "email": "sam@theirs.com", "company": "Theirs Inc"}, {"name": "Lee", "email": "lee@gmail.com"}]
+    qs = brief.planned_searches(people)
+    assert qs == ["Sam Park Theirs Inc", "site:linkedin.com/in Sam Park Theirs Inc", "Theirs Inc funding", "Theirs Inc news"]
+    (tmp_path / "call.json").write_text(json.dumps({"attendees": [{"name": p["name"], "email": p["email"], "company": p.get("company", "")}
+                                                                  for p in people]}))
+    for q in qs:
+        assert search_guard.check({"tool_input": {"query": q}}, str(tmp_path), topics=search_guard.COMPANY_TOPICS) is None, q
+
+
+def test_fit_drops_least_important_lines_never_the_end():
+    long = "word " * 40
+    b = ("Dana Levi, VP Sales at Northwind.\n## About\nCompany: Northwind makes billing software.\n"
+         f"Background: {long}\nAlso there: Avi Cohen, CTO.\n## Where things stand\nWhy now: they asked for pricing.\n"
+         "Open, you: send the report (12 Nov).\n## To raise\n- ask about the rollout\n"
+         f"- second point {long}\n- third point")
+    assert brief.fit(b, 500) == b                       # under the ceiling: as written
+    out = brief.fit(b, 40)
+    assert brief.count_words(out) <= 40
+    for kept in ("Dana Levi", "Company:", "Why now:", "- ask about the rollout", "## To raise"):
+        assert kept in out, kept
+    for gone in ("Background:", "Also there:", "second point"):
+        assert gone not in out, gone
+    # A section's first line stays; a heading left with nothing under it goes.
+    tight = brief.fit("Who they are.\n## About\nCompany: Acme.\n## Where things stand\nWhy now: pricing.\nMet: " + long
+                      + "\n## Other\nDeal: " + long, 10)
+    assert "Met:" not in tight and "Company: Acme." in tight
+    assert brief.prune(["Who.", "## About", "## To raise", "- the point"]) == ["Who.", "## To raise", "- the point"]
+
+
+def test_prompt_gives_a_target_and_a_ceiling():
+    b = brief.build({"attendees": [{"name": "Dana Levi", "email": "dana@northwind.example"}]}, {}, "Ron")
+    assert "about 220 words" in b["plain"] and f"never over {brief.MOST_WORDS} words" in b["plain"]
+    assert "never just the end" in b["plain"]
+
+
+def test_company_line_never_says_what_they_are_not():
+    def out(line):
+        return brief.drop_filler("Who.\n## About\n" + line)
+    assert out("Company: Tejas builds tools; it isn't the telecom company Tejas Networks.") == "Who.\n## About\nCompany: Tejas builds tools."
+    assert out("Company: Acme sells X. Not to be confused with Acme Corp.") == "Who.\n## About\nCompany: Acme sells X."
+    assert out("Company: It is not related to Foo Inc.") == "Who."
+    # Facts with a "not" in them stay; only telling them apart from another company goes.
+    assert out("Company: Acme, unrelated to Acme Corp, makes payroll software.").endswith("Company: Acme makes payroll software.")
+    assert out("Company: Acme makes X; it is not the Acme of Ohio, and raised $20M in Nov.").endswith("Acme makes X and raised $20M in Nov.")
+    assert out("Company: Acme makes X. It isn't profitable yet but raised $30M.").endswith("It isn't profitable yet but raised $30M.")
+    assert out("Company: It is not a public company; raised $30M in Nov.").endswith("It is not a public company; raised $30M in Nov.")
+    assert out("Company: Acme makes X - it is not the $1.5M-revenue Acme Ltd. Raised $3M.").endswith("Company: Acme makes X. Raised $3M.")
+    assert out("Company: Acme makes X (not to be confused with Acme Corp).").endswith("Company: Acme makes X.")
+    assert out("Company: No recent news found since its $20M round in Nov.").endswith("since its $20M round in Nov.")
+    assert out("Company: Acme makes X. No news found online.").endswith("Company: Acme makes X.")
+    # Elsewhere a "not" says something.
+    assert "not a customer yet" in out("Deal: they are not a customer yet; trial ends 3 Jan.")
+    assert "not the CEO" in out("Background: not the CEO anymore; now advises startups.")
+
+
+def test_why_now_not_recorded_is_dropped():
+    assert brief.drop_filler("Who.\n## Where things stand\nWhy now: Not recorded.") == "Who."
+    assert brief.drop_filler("Who.\n## Where things stand\nWhy now: unclear") == "Who."
+
+
+def test_fit_keeps_every_guest_and_every_point():
+    long = "word " * 40
+    b = ("Dana Levi, VP Sales at Northwind.\nAvi Cohen, CTO at Northwind.\n## About\nCompany: Northwind makes billing.\n"
+         f"Background: {long}\n## Where things stand\nWhy now: pricing.\nOpen, you: {long}\n## To raise\n"
+         "- Pilot at 3 sites: is it on?\n- Confirm the 10:30 slot\n- third point")
+    out = brief.fit(b, 60)
+    assert "Avi Cohen" in out and "- Pilot at 3 sites: is it on?" in out
+    assert brief.count_words(out) <= 60 and "Background:" not in out
+    # Labels in another language: the first line of each section and the first point stay.
+    he = ("דנה לוי, מנהלת מכירות.\n## על החברה\nחברה: נורת'ווינד.\nרקע: " + long +
+          "\n## לשאול\n- נקודה ראשונה\n- נקודה שנייה " + long)
+    out = brief.fit(he, 20)
+    assert "חברה: נורת'ווינד." in out and "- נקודה ראשונה" in out and "רקע:" not in out
+    # It can't get under the ceiling: what must stay stays, nothing cut mid-line.
+    tight = brief.fit("Who.\n## About\nCompany: " + long, 5)
+    assert tight.endswith(long.strip()) or tight.endswith(long)
+
+
+def test_company_from_a_work_domain():
+    assert brief.domain_company("sam@mail.acme.co.uk") == "acme"
+    assert brief.domain_company("sam@acme-labs.io") == "acme labs"
+    assert brief.domain_company("sam@gmail.com") == ""
