@@ -179,6 +179,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         // The LaunchAgent copy always wins; any other copy (relaunched by macOS or double-clicked)
         // quits, or is told to quit when the LaunchAgent copy starts.
         let me = getpid()
+        let openRequest = Config.supportDir.appendingPathComponent("open-main-window")
         let fromLaunchd = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == Self.agentLabel
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
             .filter { $0.processIdentifier != me && !$0.isTerminated }
@@ -199,6 +200,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         } else if !fromLaunchd && launchctlHasJob() {
             // Started by hand while the LaunchAgent is loaded but not running: let launchd own it.
             Log.write("started outside the LaunchAgent; handing over to it")
+            if NSApp.activationPolicy() == .regular {
+                try? Data().write(to: openRequest, options: .atomic)
+            }
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
             p.arguments = ["kickstart", "gui/\(getuid())/\(Self.agentLabel)"]
@@ -259,8 +263,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         for d in askingCalls() { askWhere(d, remind: false) }
         // Once after install (or after the update that brought it): the welcome and setup check.
         WelcomeWindow.cleanLeftovers()
-        if !FileManager.default.fileExists(atPath: WelcomeWindow.shownMarker.path) {
+        let requested = FileManager.default.fileExists(atPath: openRequest.path)
+        if requested { try? FileManager.default.removeItem(at: openRequest) }
+        if firstRun {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.showWelcome() }
+        } else if (!fromLaunchd || requested) && NSApp.activationPolicy() == .regular {
+            self.showWelcome()
         }
         // Which AI writes the notes, settled once so it can't change by itself when the other one is
         // installed later. With both and no choice yet, the Settings page asks (AI.choiceNeeded).
@@ -1036,6 +1044,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     /// Quit, logout, `launchctl bootout` (SIGTERM) or another copy taking over: finish the
     /// recording's files first so the call is not lost.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Quit from the Dock icon's menu (Show in Dock): the owner quit, as with Quit in the menu bar
+        // (quit()). Only the Dock's own quit event: one with a reason is a logout or restart, and
+        // the LaunchAgent copy quitting another copy (terminate()) sends one too.
+        if let e = NSAppleEventManager.shared().currentAppleEvent,
+           e.eventClass == 0x61657674 /* kCoreEventClass 'aevt' */, e.eventID == 0x71756974 /* kAEQuitApplication 'quit' */,
+           e.attributeDescriptor(forKeyword: 0x77687921 /* kAEQuitReason 'why?' */) == nil,
+           let pid = e.attributeDescriptor(forKeyword: 0x73706964 /* keySenderPIDAttr 'spid' */)?.int32Value,
+           NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock",
+           !FileManager.default.fileExists(atPath: Self.quitMarker.path) {
+            FileManager.default.createFile(atPath: Self.quitMarker.path, contents: nil)
+            forgetStopped = true
+            saveStopped()
+        }
         guard case .recording = state else { return .terminateNow }
         Log.write("quitting while recording: saving the call first")
         // Timers in the common modes, not the main queue: they fire in the run loop terminate waits
