@@ -5,6 +5,7 @@
                             nothing is left to try (or there are none), 21 when one failed and is
                             tried again later
   deliver.py <call dir> --again   the same, also trying again those that failed for good
+  deliver.py name-transcript <call dir>   write the names in speakers.json into transcript.md
   deliver.py owed           exit 0 when the settings name any destination (process.sh)
   deliver.py check-config   print each problem with the destinations settings (exit 1 if any)
 
@@ -67,6 +68,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import util  # noqa: E402
 import rollup  # noqa: E402
+import voice_lines  # noqa: E402
 
 TYPES = ("folder", "webhook", "apple-notes")
 INCLUDE = ("summary", "feedback", "transcript", "screens")
@@ -307,6 +309,43 @@ def named_transcript(text, names):
     return "\n".join(out)
 
 
+def name_transcript(d):
+    """Writes the names the sessions worked out (speakers.json) into the call folder's transcript.md
+    itself, so the file reads "Dana Cohen" where it said "Other side" or "Speaker 2". Every page
+    made from it already showed the names; a call kept on this Mac (personal, local) has no page,
+    and its transcript.md was the only one there is. transcript.json keeps the voice labels (the
+    review page and learning read those), and so does util.LABELS_MD, the file as it was (a rejoin
+    or filing again starts from it). True when the file changed."""
+    path = os.path.join(d, "transcript.md")
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False
+    import cfg
+    owner = " ".join(str(cfg.load().get("ownerName") or "").split()).casefold()
+    # Only the labels transcribe.py gives voices it couldn't name, and never the owner's name for
+    # one: the file is the call's own record, and speakers.json is what a session wrote.
+    names = {k: v for k, v in speaker_names(d).items()
+             if (k == "Other side" or voice_lines.unnamed(k)) and v.casefold() != owner
+             and v != "Other side" and not voice_lines.unnamed(v)}
+    def read(p):
+        with open(p, "rb") as f:
+            return f.read().decode("utf-8")   # whole and exact: never a cut or mended copy written back
+    src = util.labelled_transcript(d)
+    try:
+        text, now = read(src), read(path)
+    except (OSError, UnicodeDecodeError):
+        return False
+    named = named_transcript(text, names)   # with no names left: the labelled file back
+    if not text or named == now:
+        return False
+    labels = os.path.join(d, util.LABELS_MD)
+    if src == path:
+        if os.path.islink(labels):
+            os.remove(labels)
+        util.atomic_write_bytes(labels, text.encode(), mode=0o600)   # first: never names without it
+    util.atomic_write_bytes(path, named.encode(), mode=0o600)
+    return True
+
+
 def _name_key(v):
     """A name as compared: NFC, white space collapsed, case aside."""
     return " ".join(unicodedata.normalize("NFC", v).split()).casefold()
@@ -429,7 +468,9 @@ def payload(c, d, include, event="call.filed", pictures=False):
                     row["jpeg_omitted"] = True
             out["screens"].append(row)
     if "transcript" in include:
-        out["transcript_md"] = mark_screens(named_transcript(_text(d, "transcript.md"), speaker_names(d)),
+        # From the labelled file: once name-transcript has run, transcript.md holds names already.
+        out["transcript_md"] = mark_screens(named_transcript(_text(d, os.path.basename(util.labelled_transcript(d))),
+                                                             speaker_names(d)),
                                             out.get("screens", []))
     return out
 
@@ -1927,6 +1968,10 @@ if __name__ == "__main__":
         sys.exit(1 if probs else 0)
     if len(sys.argv) == 2 and sys.argv[1] == "owed":
         sys.exit(0 if configured(cfg.load()) else 1)
+    if len(sys.argv) == 3 and sys.argv[1] == "name-transcript" and os.path.isdir(sys.argv[2]):
+        if name_transcript(os.path.abspath(sys.argv[2])):
+            print("names written into transcript.md")
+        sys.exit(0)
     again = len(sys.argv) == 3 and sys.argv[2] == "--again"
     if not (len(sys.argv) == 2 or again) or not os.path.isdir(sys.argv[1]):
         sys.exit(__doc__)
