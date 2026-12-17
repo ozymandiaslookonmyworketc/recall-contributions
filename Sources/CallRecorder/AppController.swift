@@ -9,6 +9,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let processor = Processor()
     let live = LiveTranscriber()
+    let livePanel = LivePanel()
+    /// This recording's live lines (LivePanel.swift): for the panel and the live feed. nil when neither runs.
+    var liveLines: LiveSession?
     var timer: Timer?
 
     enum State { case idle, recording(DetectedCall?, Recorder, URL, Date) }
@@ -223,6 +226,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         try? FileManager.default.createDirectory(at: config.recordingsURL, withIntermediateDirectories: true)
         // Audio copies a live Explain / Summarize left behind when the app last stopped mid-answer.
         try? FileManager.default.removeItem(at: Config.supportDir.appendingPathComponent("explain"))
+        LiveSession.removeFeedFile()   // a call's lines left by a quit or crash during a recording
         UNUserNotificationCenter.current().delegate = self
         clearStaleRecordingNotices()
         clearNotification(Self.askNoteID)   // a question from before a restart is gone with it
@@ -330,6 +334,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         settingsChanged: { [weak self] in
             self?.reloadShortcutsIfEdited()
             self?.showRecordingTime()
+            self?.liveFeedSettingChanged()
         },
         nextCall: { [weak self] in self?.nextCall() },
         showNextBrief: { [weak self] in self?.showNextBrief() },
@@ -959,6 +964,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                 }
                 self.state = .recording(call, rec, dir, now)
                 if self.config.liveTranscription { self.live.start(dir: dir) }
+                self.startLiveFeedIfOn(recorder: rec, dir: dir)
                 self.startBrief(dir: dir, rec: rec, call: call)
                 self.writeMeta(dir: dir, call: call, started: now, ended: nil, offsets: [:])
                 self.notify(call.map { "● Recording this \($0.service) call" } ?? "● Recording",
@@ -1048,6 +1054,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         // "Recording…" is over: with the Alerts style it would stay on screen after the call.
         clearNotification(Self.noteID("recording", dir))
         // The live transcription stops before the files are finished and trimmed; what it did is kept.
+        endLive()
         live.stop()
         stopBrief()
         Task { @MainActor in
@@ -1159,6 +1166,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     }
 
     func applicationWillTerminate(_ n: Notification) {
+        liveLines?.end()
+        LiveSession.removeFeedFile()
         discardHeld()
         stopBriefHelpers()
         // A live Explain / Summarize helper runs in a process group of its own: stop it with the app.
