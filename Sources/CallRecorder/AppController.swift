@@ -170,6 +170,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     var nextCallReading = false
     /// The brief opened by hand from Home or the menu (View brief): closed when the brief shows by itself.
     var nextBriefPanel: PopupPanel?
+    /// Which brief written ahead nextBriefPanel shows (BriefAhead.key): the same one shown by itself
+    /// then isn't covered (hideBriefDetails), since the owner opened it.
+    var nextBriefKey: String?
     /// What each finished ahead brief came to (by its file), for the Next call card.
     var aheadStates: [String: NextCall.Brief] = [:]
 

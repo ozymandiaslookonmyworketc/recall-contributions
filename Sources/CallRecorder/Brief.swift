@@ -171,11 +171,13 @@ extension AppController {
         guard briefToken == token else { return }
         if j["skip"] as? Bool == true { Log.write("brief: skipped: no one to brief on, or a personal meeting (brief.log says which)"); return }
         let title = (j["title"] as? String).map { String($0.prefix(80)) } ?? "Brief"
-        // The same brief opened by hand (View brief) closes: one card for it.
+        // The same brief opened by hand (View brief) closes: one card for it. Covered all the same
+        // when hideBriefDetails is on (it may be another meeting's): Show details is one click.
         nextBriefPanel?.dismiss(); nextBriefPanel = nil
+        let hide = config.hideBriefDetails
         if j["preparing"] as? Bool == true {
             briefPanel?.dismiss()
-            let panel = PopupPanel.show(Self.briefCard(title: title, text: "Preparing your brief…"), countdown: nil)
+            let panel = PopupPanel.show(Self.automaticBriefCard(title: title, hideDetails: hide), countdown: nil)
             panel.hideFromScreenSharing()
             panel.process = briefProcess   // Close while it is working stops the helper too
             briefPanel = panel
@@ -186,14 +188,18 @@ extension AppController {
         briefPanel?.process = nil
         // An error ("Claude took too long…") is shown briefly and not kept.
         guard j["ok"] as? Bool != false else {
-            if let panel = briefPanel, panel.isShown { panel.update(Self.briefCard(title: title, text: answer, problem: true), countdown: 15) }
+            if let panel = briefPanel, panel.isShown {
+                let card = Self.automaticBriefCard(title: title, text: answer, problem: true, hideDetails: hide)
+                panel.update(card, countdown: 15)
+            }
             Log.warn("brief: not written: \(answer)")
             return
         }
         let sources = (j["sources"] as? [String]) ?? []
         let text = answer + (sources.isEmpty ? "" : "\nChecked: " + sources.joined(separator: ", "))
         if let panel = briefPanel, panel.isShown {
-            panel.update(Self.briefCard(title: title, text: answer, sources: sources), countdown: config.briefSeconds)
+            let card = Self.automaticBriefCard(title: title, text: answer, sources: sources, hideDetails: hide)
+            panel.update(card, countdown: config.briefSeconds)
         }
         Self.keepBrief(text, title: title, for: dir)
     }
@@ -362,11 +368,14 @@ extension AppController {
     @discardableResult
     func showWritten(_ a: BriefAhead) -> Bool {
         guard let t = Self.aheadText(a) else { return false }
+        // This same brief open by hand already (View brief): shown with its details, as the owner asked.
+        let hide = config.hideBriefDetails && !(nextBriefPanel?.isShown == true && nextBriefKey == a.key)
         nextBriefPanel?.dismiss(); nextBriefPanel = nil
         briefPanel?.dismiss()
         let key = a.key
         briefsAhead[key]?.unseen = false
-        let panel = PopupPanel.show(Self.briefCard(title: t.title, text: t.answer, sources: t.sources), countdown: config.briefSeconds,
+        let card = Self.automaticBriefCard(title: t.title, text: t.answer, sources: t.sources, hideDetails: hide)
+        let panel = PopupPanel.show(card, countdown: config.briefSeconds,
                                     onUnseen: { [weak self] in self?.briefsAhead[key]?.unseen = true })
         panel.hideFromScreenSharing()
         briefPanel = panel
@@ -495,6 +504,21 @@ final class LineBuffer: @unchecked Sendable {
 }
 
 extension AppController {
+    nonisolated static func automaticBriefCard(title: String, text: String? = nil, sources: [String] = [],
+                                               problem: Bool = false, hideDetails: Bool) -> CardContent {
+        guard let text else {
+            return briefCard(title: hideDetails ? "" : title, text: "Preparing your brief…")
+        }
+        guard hideDetails else { return briefCard(title: title, text: text, sources: sources, problem: problem) }
+        // An error has nothing private but the guest's name in its title: said at once, without it.
+        if problem { return briefCard(title: "Brief", text: text, problem: true) }
+        var cover = CardContent(kind: .brief)
+        cover.eyebrow = "Brief"
+        cover.title = "Your brief is ready"
+        cover.reveal = { briefCard(title: title, text: text, sources: sources) }
+        return cover
+    }
+
     /// The brief's card: its first line, then its sections ("## About", "## To raise") as small
     /// headings, its lines ("Last time (12 Nov): …") with the labels in bold, its points as bullets, and
     /// where else Claude could have looked in small print. `problem`: an error said in its place.

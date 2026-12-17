@@ -650,6 +650,15 @@ struct BeforeCallSettings: View {
                             title: "Join card and brief",
                             note: "A card to join each meeting, and a short brief on who you're meeting when the call starts.",
                             hidden: ["google-calendar"])
+            Card {
+                SettingRow(title: "Hide details in automatic briefs",
+                           detail: model.switchNote["hide-brief-details"]
+                            ?? "A brief that pops up by itself says only that it's ready until you click Show details, so names stay off your screen. Briefs you open yourself, and the brief kept with the call, show as before.") {
+                    Toggle("Hide details in automatic briefs", isOn: Binding(get: { model.hideBriefDetails }, set: { model.setHideBriefDetails($0) }))
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                        .disabled(!(model.brief && model.briefSeconds > 0))
+                }
+            }
         }
     }
 }
