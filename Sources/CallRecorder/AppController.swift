@@ -755,6 +755,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                                    pending: pendingCandidate, counting: counting)
         if let h = held, h.key != want?.key { discardHeld() }
         guard held == nil, let w = want else { return }
+        MainActor.assumeIsolated { ComposerDictation.recordingWillStart() }
         let h = HeldCapture(key: w.key)
         held = h
         Log.write("\(w.service) call: holding its sound in memory until you answer (nothing is saved)")
@@ -863,6 +864,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     /// `held`: the call's sound from before Record (answerAsk): the recording starts when it was
     /// first heard, and it goes at the front of the tracks.
     func startRecording(_ call: DetectedCall?, held: HeldCapture? = nil) {
+        MainActor.assumeIsolated { ComposerDictation.recordingWillStart() }
         askPermissions()   // a first run that hasn't reached its permissions step yet: a call won't wait for it
         // Sound still held for a call that turned out to need no question (the one handed in here,
         // if any, was taken out by answerAsk): thrown away now, not kept through the recording.

@@ -17,6 +17,7 @@ enum CallSearch {
         var subjects: [String] = []
         /// Everything search looks in, folded (fold) once when read, not at every keystroke.
         var haystack = ""
+        var conversationBlocked = false
     }
 
     /// Every call, newest first, as Home's rows are (CallItem.load without its limit).
@@ -52,6 +53,10 @@ enum CallSearch {
         }
         let notes = json("notes.json"), result = json("result.json"), meta = json("meta.json")
         var e = Entry(call: call)
+        if call.state == .filed {
+            e.conversationBlocked = !CallSource.permitted(CallMarkers(call.id))
+                || result["call_type"] as? String != call.callType
+        }
         e.oneLine = text(result["one_line"], 300)
         var people: [String] = []
         func add(_ name: String) {
@@ -123,6 +128,8 @@ struct AllCallsView: View {
     @State private var query = ""
     @State private var type = ""
     @State private var shown = 50
+    @StateObject private var chat = CallConversation()
+    @StateObject private var mic = ComposerDictation()
     /// Bumped by each full read: a row refresh begun before it doesn't write older rows back.
     @State private var generation = 0
     @State private var refreshing = false
@@ -138,6 +145,7 @@ struct AllCallsView: View {
     private var found: [CallSearch.Entry] { CallSearch.filter(entries ?? [], query: query, type: type) }
 
     var body: some View {
+        let unavailable = CallConversation.unavailable
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("All calls").font(.title2.bold())
@@ -148,6 +156,7 @@ struct AllCallsView: View {
             HStack(spacing: 8) {
                 TextField("Search titles, people and subjects", text: $query)
                     .textFieldStyle(.roundedBorder)
+                DictationButton(model: model, mic: mic, text: $query)
                 Picker("Type", selection: $type) {
                     Text("All types").tag("")
                     ForEach(types, id: \.self) { t in
@@ -157,6 +166,19 @@ struct AllCallsView: View {
                 }
                 .labelsHidden().fixedSize()
             }
+            if !mic.error.isEmpty { Note(mic.error) }
+            if let reason = unavailable {
+                Note(reason)
+            } else {
+                HStack {
+                    Button("Review and ask (\(chat.sources.count))") { mic.cancel(); chat.open(model) }
+                        .disabled(chat.sources.isEmpty || chat.busy)
+                    if !chat.sources.isEmpty { Button("Clear selection") { chat.clear() } }
+                    Spacer()
+                    Text("Select filed work calls below").foregroundStyle(.secondary)
+                }
+            }
+            if !chat.notice.isEmpty { Note(chat.notice) }
             if let entries {
                 let found = self.found
                 if entries.isEmpty {
@@ -171,7 +193,15 @@ struct AllCallsView: View {
                         let page = Array(found.prefix(shown))
                         ForEach(page) { e in
                             VStack(alignment: .leading, spacing: 0) {
-                                CallRow(call: e.call, model: model)
+                                HStack {
+                                    if unavailable == nil, let source = CallSource(e) {
+                                        Toggle("Include in conversation", isOn: Binding(
+                                            get: { chat.sources.contains(source) },
+                                            set: { chat.select(source, include: $0) }
+                                        )).toggleStyle(.checkbox).labelsHidden().padding(.leading, 12)
+                                    }
+                                    CallRow(call: e.call, model: model)
+                                }
                                 let why = CallSearch.reason(e, query: query)
                                 if !why.isEmpty {
                                     Text(verbatim: why).font(.callout).foregroundStyle(.secondary).lineLimit(2)
@@ -195,7 +225,17 @@ struct AllCallsView: View {
         .onChange(of: type) { _, _ in shown = 50; watchVisible() }
         .onChange(of: shown) { _, _ in watchVisible() }
         .onReceive(model.refreshed) { refreshVisible() }
-        .onDisappear { model.watchedCalls = [] }
+        .sheet(isPresented: $chat.presented, onDismiss: { chat.clear(keepingNotice: true) }) {
+            CallConversationView(model: model, chat: chat)
+        }
+        .onChange(of: model.folder) { _, _ in chat.clear(); mic.cancel() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in
+            chat.clear(); mic.cancel()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            if (note.object as? NSWindow)?.canBecomeMain == true { chat.clear(); mic.cancel() }
+        }
+        .onDisappear { model.watchedCalls = []; chat.clear(); mic.cancel() }
         .task(id: Reload(calls: newest, refiling: model.refiling.union(model.refilingElsewhere), folder: model.folder)) {
             // Read off the main thread (a folder with years of calls); the list shown stays until
             // then, and a read that is no longer wanted (the folder changed again) stops early.
@@ -211,6 +251,7 @@ struct AllCallsView: View {
             } onCancel: { stop.set() }
             guard let read, !Task.isCancelled else { return }
             generation += 1
+            chat.reconcile(read)
             entries = read
             types = CallSearch.types(model.typeChoices, read)
             // A type no call has any more (its last call changed): back to All types.
@@ -257,6 +298,7 @@ struct AllCallsView: View {
                 if let e { if now[i] != e { now[i] = e; changed = true } } else { now.remove(at: i); changed = true }
             }
             if changed {
+                chat.reconcile(now)
                 self.entries = now
                 types = CallSearch.types(model.typeChoices, now)
                 watchVisible()

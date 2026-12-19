@@ -75,6 +75,7 @@ Nothing to start, nothing to stop, nobody to invite.
 | 🖼️ **Key screenshots** | The slides, demos, dashboards and charts shown on the call are saved with the notes, so you needn't replay the video. |
 | ✉️ **The follow-up, drafted** | The recap and next step, in your own tone. One click saves a Gmail draft (right to left for Hebrew) or opens Mail or Outlook. Nothing is sent by itself. |
 | 🎯 **Honest coaching** | What went well and what didn't, talk share, pace and interruptions, scored with timestamps, and your progress call to call. |
+| 💬 **Ask about selected calls** | In All calls, select eligible filed calls and review their summaries and subject titles. Ask follow-up questions or draft tasks on device with Apple Intelligence on macOS 26. Closing the sheet clears the conversation. Use the microphone to dictate an editable search or question where on-device speech recognition is available. |
 | ▶️ **Watch with transcript** | Replay any call with the transcript beside the video. Click a line to jump there, search, skip silences. |
 | 🗂️ **Filed where you work** | Notion (a team database, your private one, or one per category), Obsidian or any folder of Markdown notes, Apple Notes, or a webhook to Zapier, Make, n8n or your own server. Notion is optional. |
 

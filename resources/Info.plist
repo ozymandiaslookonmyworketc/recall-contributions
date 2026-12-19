@@ -12,7 +12,8 @@
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>NSUserNotificationAlertStyle</key><string>alert</string>
-  <key>NSMicrophoneUsageDescription</key><string>Call Recorder records your side of video calls so they can be transcribed locally.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Call Recorder uses the microphone for call transcription and on-device dictation when you choose to dictate.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Call Recorder converts dictated speech to editable text on this Mac.</string>
   <key>NSScreenCaptureUsageDescription</key><string>Call Recorder records the screen and call audio during video calls.</string>
   <key>NSAppleEventsUsageDescription</key><string>Call Recorder checks your browser's open tabs for a Google Meet, Zoom or Teams call, to start recording automatically, and, if you choose Apple Notes as a place for your calls, puts each call's notes there.</string>
   <key>NSContactsUsageDescription</key><string>Call Recorder looks up who a WhatsApp or FaceTime call is with in your Contacts, so the call notes carry their name, phone and email.</string>
