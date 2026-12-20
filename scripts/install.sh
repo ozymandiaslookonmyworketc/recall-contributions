@@ -257,11 +257,15 @@ stop_app() {
   fi
 }
 
-# 1. Local transcription: Python venv with mlx-whisper (Apple silicon), packages pinned in requirements.txt.
+# 1. Local transcription: Python venv with mlx-whisper (Apple silicon), packages pinned by hash in requirements.lock.
 setup_venv() {
-  local PY="$SUPPORT/venv/bin/python" REQ="$SRC/requirements.txt" STAMP="$SUPPORT/venv/.requirements.sha256" want V="$SUPPORT/venv"
-  [ -f "$REQ" ] || die "requirements.txt is missing from $SRC"
-  want="$(shasum -a 256 "$REQ" | cut -d' ' -f1)"
+  # requirements.lock: every package (the ones we choose and the ones those depend on) with the
+  # hash of each file, installed with --require-hashes: a package changed on PyPI since is refused.
+  # pip itself comes the same way (requirements-pip.lock).
+  local PY="$SUPPORT/venv/bin/python" REQ="$SRC/requirements.lock" PIPREQ="$SRC/requirements-pip.lock" STAMP="$SUPPORT/venv/.requirements.sha256" want V="$SUPPORT/venv"
+  [ -f "$REQ" ] && [ -f "$PIPREQ" ] || die "requirements.lock or requirements-pip.lock is missing from $SRC"
+  want="$(cat "$REQ" "$PIPREQ" | shasum -a 256 | cut -d' ' -f1)"
+  pip_locked() { "$1" -m pip install -q --disable-pip-version-check --require-hashes --only-binary :all: -r "$2"; }
   # A venv whose Python no longer runs (the Python it was made from was removed or upgraded away) is
   # no use to the app either: made again from scratch, so an update repairs it instead of failing for good.
   if [ -e "$V" ] && ! "$PY" -c '' 2>/dev/null; then
@@ -281,25 +285,27 @@ setup_venv() {
     else
       echo "• the Whisper venv's Python is older than 3.12; making a new one with $PY3"
       rm -rf "$V.new"; VENV_NEW=1
-      if "$PY3" -m venv "$V.new" && "$V.new/bin/python" -m pip install -q --disable-pip-version-check --upgrade pip && "$V.new/bin/python" -m pip install -q --disable-pip-version-check -r "$REQ"; then
+      if "$PY3" -m venv "$V.new" && pip_locked "$V.new/bin/python" "$PIPREQ" && pip_locked "$V.new/bin/python" "$REQ"; then
         echo "$want" > "$V.new/.requirements.sha256"
         return 0
       fi
-      die "could not make a new Whisper venv with $PY3 (pip install -r requirements.txt); the old one stays, and the app keeps working on its packages"
+      die "could not make a new Whisper venv with $PY3 (pip install --require-hashes -r requirements.lock); the old one stays, and the app keeps working on its packages"
     fi
   fi
   if [ ! -x "$PY" ]; then
     echo "• creating Whisper venv with $PY3"
     "$PY3" -m venv "$V"
-    "$PY" -m pip install -q --disable-pip-version-check --upgrade pip
+    pip_locked "$PY" "$PIPREQ"
   fi
   imports_ok() { "$PY" -c "import mlx_whisper, av, PIL, numpy, speechbrain, cryptography" 2>/dev/null; }
-  # Installed again only when requirements.txt changes (or a package is missing).
+  # Installed again only when requirements.lock changes (or a package is missing).
   if [ "$(cat "$STAMP" 2>/dev/null || true)" != "$want" ] || ! imports_ok; then
-    echo "• installing the Python packages in requirements.txt"
-    if "$PY" -m pip install -q --disable-pip-version-check -r "$REQ"; then echo "$want" > "$STAMP"
-    elif imports_ok; then echo "! pip could not install requirements.txt exactly; keeping the packages already there (tried again next time)"
-    else die "could not install the Python packages (pip install -r requirements.txt)"; fi
+    echo "• installing the Python packages in requirements.lock (each file checked against its hash)"
+    # (an older venv's pip is brought to the pinned one first; if that fails, its own pip still checks the hashes)
+    pip_locked "$PY" "$PIPREQ" || true
+    if pip_locked "$PY" "$REQ"; then echo "$want" > "$STAMP"
+    elif imports_ok; then echo "! pip could not install requirements.lock exactly; keeping the packages already there (tried again next time)"
+    else die "could not install the Python packages (pip install --require-hashes -r requirements.lock)"; fi
   fi
 }
 
@@ -343,7 +349,9 @@ if profile:
     SKIP = ("ownerName", "claudePath", "codexPath", "aiProvider", "recordingsDir", "privateNotionURL", "privateNotionDatabase",
             "briefCommand", "briefTools", "extraTools", "calendarLinks", "followUpAccount", "followUpOpenIn", "destinations",
             "briefEmail", "briefNotion", "briefLinkedIn", "webLookup", "calendarConnector", "shareVoicePrint",
-            "voicePrints", "linkedinConnections", "deleteVideoAfterDays", "personalCalls", "liveFeed", "liveFeedCommand")
+            "voicePrints", "linkedinConnections", "deleteVideoAfterDays", "personalCalls", "liveFeed", "liveFeedCommand",
+            # which AI server reads the calls, and where Build it myself sends a change
+            "localModel", "localServer", "localTaskModels", "localCloudTasks", "localVision", "feedbackRepo", "allowUntestedCodex")
     skipped = sorted(k for k in shared if k in SKIP)
     for k in skipped:
         shared.pop(k)
@@ -400,7 +408,8 @@ PYEOF
 warm_model() {
   [ $UPDATE = 0 ] || return 0
   echo "• warming up the Whisper model (first run downloads ~1.5 GB)"
-  "$SUPPORT/venv/bin/python" -c "from huggingface_hub import snapshot_download; snapshot_download('mlx-community/whisper-large-v3-turbo')" >/dev/null
+  # (at its pinned revision: pipeline/model_pins.py; -B: nothing written into the source copy)
+  "$SUPPORT/venv/bin/python" -B "$SRC/pipeline/model_pins.py" warm >/dev/null
 }
 
 # 2. Build the app bundle and sign it with the local identity, next to the installed one ($APP.new).

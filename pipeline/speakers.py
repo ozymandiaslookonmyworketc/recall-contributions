@@ -66,8 +66,13 @@ def model():
         import logging
         logging.getLogger("speechbrain").setLevel(logging.ERROR)
         from speechbrain.inference.speaker import EncoderClassifier
-        _model = EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb", savedir=MODEL_DIR,
-                                                run_opts={"device": "cpu"})
+        from speechbrain.utils.fetching import FetchConfig
+        import model_pins
+        # At its pinned revision: its YAML and checkpoints can run code when loaded (model_pins.py).
+        # (from_hparams takes the revision only inside fetch_config; a bare revision= is an error.)
+        _model = EncoderClassifier.from_hparams(
+            source=model_pins.SPEAKER, savedir=MODEL_DIR, run_opts={"device": "cpu"},
+            fetch_config=FetchConfig(revision=model_pins.revision(model_pins.SPEAKER)))
     return _model
 
 

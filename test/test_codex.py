@@ -1083,3 +1083,54 @@ def test_no_key_screenshots_for_a_text_model(monkeypatch):
     assert not keyframes.enabled({"aiProvider": "openai", "localModel": "q"})
     assert keyframes.enabled({"aiProvider": "openai", "localModel": "q", "localVision": True})
     assert keyframes.enabled({"aiProvider": "claude", "localModel": "q"})   # not in use with Claude
+
+
+def test_a_local_model_server_far_away_needs_https():
+    """Plain http carries the call's text readable: fine to this Mac or the owner's own network, never across the internet."""
+    import cfg
+    import util
+    for ok in ("http://localhost:11434/v1", "http://127.0.0.1:8080/v1", "http://[::1]:1234/v1", "http://192.168.1.20:11434/v1",
+               "http://10.0.0.5/v1", "http://172.20.1.1/v1", "http://100.100.1.2:11434/v1", "http://studio.local:1234/v1",
+               "http://gpu-box:11434/v1", "https://models.example.com/v1", "https://203.0.113.9/v1"):
+        assert util.plain_http_ok(ok), ok
+        assert codex_shim.local({"localModel": "q", "localServer": ok})["url"] == ok
+        assert not any("localServer" in x for x in cfg.check({"aiProvider": "openai", "localModel": "q", "localServer": ok})), ok
+    for bad in ("http://models.example.com/v1", "http://93.184.216.34:8080/v1", "http://8.8.8.8/v1", "http://[2606:4700::1111]/v1",
+                "http://172.32.0.1/v1", "http://localhost.example.com/v1"):
+        assert not util.plain_http_ok(bad), bad
+        c = {"aiProvider": "openai", "localModel": "q", "localServer": bad}
+        assert codex_shim.local(c) is None and "https://" in codex_shim.local_problem(c)   # never OpenAI instead
+        assert any("localServer" in x and "https://" in x for x in cfg.check(c)), bad
+
+
+def _plan(guard=True, use=True):
+    hooks = [codex_shim.REFUSE_BUILTINS, codex_shim.only_known(["mcp__notion__notion_fetch"])]
+    if guard:
+        hooks.append({"matcher": "^mcp__notion__notion_create_pages$",
+                      "hooks": [{"type": "command", "command": codex_shim.gate("python3 guard.py", "/tmp/names.json")}]})
+    return {"use": {"notion": {"notion-create-pages"}} if use else {}, "hooks": {"PreToolUse": hooks}}
+
+
+def test_a_guarded_session_does_not_start_on_an_untested_codex():
+    """Codex runs the guards as hooks, and how it treats hooks changes between releases: on a Codex
+    newer than the tested one a session that only a guard holds back is refused, not run unguarded."""
+    newer = (codex_shim.TESTED_TO[0], codex_shim.TESTED_TO[1] + 1)
+    assert codex_shim.guarded(_plan()) and not codex_shim.guarded(_plan(guard=False)) and not codex_shim.guarded(_plan(use=False))
+    assert codex_shim.untested_problem(codex_shim.TESTED_TO, _plan(), {}) == ""
+    assert codex_shim.untested_problem((0, 1), _plan(), {}) == ""
+    why = codex_shim.untested_problem(newer, _plan(), {})
+    assert "%d.%d" % newer in why and "@%d.%d" % codex_shim.TESTED_TO in why and "allowUntestedCodex" in why
+    assert codex_shim.untested_problem(None, _plan(), {})                       # a Codex that doesn't say: refused too
+    # A session with no guard run by Codex (file tools only, or no tool at all) runs on any Codex.
+    assert codex_shim.untested_problem(newer, _plan(guard=False), {}) == ""
+    assert codex_shim.untested_problem(newer, _plan(use=False), {}) == ""
+    # Only the owner's own true turns it off.
+    assert codex_shim.untested_problem(newer, _plan(), {"allowUntestedCodex": True}) == ""
+    for v in ("true", 1, "yes"):
+        assert codex_shim.untested_problem(newer, _plan(), {"allowUntestedCodex": v})
+
+
+def test_a_profile_cannot_allow_an_untested_codex():
+    sh = open(os.path.join(os.path.dirname(HERE), "scripts", "install.sh")).read()
+    skip = sh[sh.index("SKIP = ("):sh.index("skipped = sorted")]
+    assert '"allowUntestedCodex"' in skip
