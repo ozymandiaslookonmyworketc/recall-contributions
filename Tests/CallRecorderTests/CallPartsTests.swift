@@ -54,6 +54,35 @@ import Foundation
         #expect(!ID().same(as: ID(), gap: 0))
     }
 
+    // The meeting before's event is still on (it ended early) and the next call has no event of its
+    // own: matched to that event by its service alone, it isn't a rejoin when its window names another meeting.
+    @Test func anotherMeetingsWindowIsNotARejoinOfTheEventStillOn() {
+        func id(_ title: String, url: String = "") -> ID { var i = ev("e1", url: url); i.title = title; return i }
+        #expect(!id("Meet - Design review").same(as: id("Meet – Weekly sync 🔊", url: meet), gap: 30))
+        #expect(id("Meet - Weekly sync").same(as: id("Meet – Weekly sync 🔊", url: meet), gap: 30))
+        #expect(id("Meet - Weekly sync - Google Chrome").same(as: id("Meet – Weekly sync", url: meet), gap: 30))
+        // A code tells nothing (the title goes from the code to the name), nor another service's title.
+        #expect(id("Meet - abc-defg-hij").same(as: id("Meet - Weekly sync"), gap: 30))
+        #expect(id("Zoom Meeting").same(as: id("Zoom Meeting"), gap: 30))
+        // The same address: the same meeting, whatever its title says.
+        #expect(id("Meet - New name", url: meet).same(as: id("Meet - Weekly sync", url: meet), gap: 30))
+    }
+
+    // Two Zoom app calls, no address: a tab of another Zoom meeting opened since says it is that one.
+    @Test func aNewZoomLinkIsNotARejoinOfTheEventStillOn() {
+        func id(_ tabs: Set<String>) -> ID {
+            ID(eventKey: "e1", eventIDs: ["1800000000|acme.zoom.us/j/1234567890"], eventLinked: true, app: "us.zoom.xos", zoomTabs: tabs)
+        }
+        let first = id(["zoom:1112223334"])
+        #expect(first.eventMeetings == ["zoom:1234567890"])
+        #expect(id(["zoom:1112223334"]).same(as: first, gap: 30))                      // the old tab
+        #expect(id(["zoom:1112223334", "zoom:1234567890"]).same(as: first, gap: 30))   // the event's own link again
+        #expect(id([]).same(as: first, gap: 30))
+        #expect(!id(["zoom:1112223334", "zoom:9998887776"]).same(as: first, gap: 30))
+        #expect(MeetingJoin.has(first.eventIDs, "https://us02web.zoom.us/wc/1234567890/join"))
+        #expect(!MeetingJoin.has(first.eventIDs, "https://meet.google.com/abc-defg-hij"))
+    }
+
     @Test func headIsTheFirstPartOfTheLatestRecordingOfTheMeeting() {
         let me = ev("e1", url: meet)
         let a = earlier("2027-01-15_0800_Google-Meet", start: 0, end: 1800, url: meet, event: "e1")
